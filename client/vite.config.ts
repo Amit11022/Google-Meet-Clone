@@ -3,13 +3,23 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 /**
- * Vite configuration for the Canopy web client.
- * Uses Tailwind CSS v4 Vite plugin for zero-config utility generation.
+ * Vite configuration for the Meeting Point web client.
+ * Proxies `/api` and `/socket.io` to the Node.js backend during local dev.
  */
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
     strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:4000',
+        changeOrigin: true,
+      },
+      '/socket.io': {
+        target: 'http://127.0.0.1:4000',
+        ws: true,
+      },
+    },
   },
 });

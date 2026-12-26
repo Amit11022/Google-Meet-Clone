@@ -1,68 +1,112 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import type { UserDTO } from '@meeting-point/shared';
+import { api } from '../api/client';
 
-export interface AuthUser {
-  id: string;
-  name: string;
-  email?: string;
-  role: 'user' | 'guest';
-}
+export type AuthUser = UserDTO;
 
 interface AuthContextValue {
   user: AuthUser | null;
-  signInDemo: (name: string, email: string) => void;
-  joinAsGuest: (name: string) => void;
+  token: string | null;
+  isLoading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<void>;
+  joinAsGuest: (name: string) => Promise<string>;
   signOut: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const STORAGE_KEY = 'meeting-point-mock-user';
+const TOKEN_KEY = 'meeting-point-token';
+const USER_KEY = 'meeting-point-user';
 
 /**
- * Phase 2 client-side auth state.
- * In Phase 3 this context will connect to `/api/auth/login`, `/api/auth/register`,
- * and `/api/auth/guest` backed by MongoDB and signed JWTs.
+ * Real JWT auth context connected to `/api/auth/*` (MongoDB-backed users + guest JWTs).
+ * Session persists in `sessionStorage` so two browser tabs can sign in as different
+ * participants independently during testing!
  */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [token, setToken] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  });
+
   const [user, setUser] = useState<AuthUser | null>(() => {
     try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
+      const raw = sessionStorage.getItem(USER_KEY);
       return raw ? (JSON.parse(raw) as AuthUser) : null;
     } catch {
       return null;
     }
   });
 
-  const persist = (next: AuthUser | null) => {
-    setUser(next);
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(token));
+
+  const persist = (nextToken: string | null, nextUser: AuthUser | null) => {
+    setToken(nextToken);
+    setUser(nextUser);
     try {
-      if (next) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      else sessionStorage.removeItem(STORAGE_KEY);
+      if (nextToken && nextUser) {
+        sessionStorage.setItem(TOKEN_KEY, nextToken);
+        sessionStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+      } else {
+        sessionStorage.removeItem(TOKEN_KEY);
+        sessionStorage.removeItem(USER_KEY);
+      }
     } catch {
-      // Ignore sessionStorage errors
+      // Ignore storage quota / privacy errors
     }
   };
 
-  const signInDemo = (name: string, email: string) => {
-    persist({
-      id: `user-${Date.now()}`,
-      name: name.trim() || email.split('@')[0] || 'Member',
-      email: email.trim(),
-      role: 'user',
-    });
+  // Validate saved JWT on load
+  useEffect(() => {
+    if (!token) {
+      setIsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    api
+      .me(token)
+      .then((res) => {
+        if (!cancelled) {
+          persist(token, res.user);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          persist(null, null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const login = async (email: string, password: string) => {
+    const res = await api.login({ email, password });
+    persist(res.token, res.user);
   };
 
-  const joinAsGuest = (name: string) => {
-    persist({
-      id: `guest-${Date.now()}`,
-      name: name.trim() || 'Guest',
-      role: 'guest',
-    });
+  const register = async (name: string, email: string, password: string) => {
+    const res = await api.register({ name, email, password });
+    persist(res.token, res.user);
   };
 
-  const signOut = () => persist(null);
+  const joinAsGuest = async (name: string): Promise<string> => {
+    const res = await api.guest(name);
+    persist(res.token, res.user);
+    return res.token;
+  };
+
+  const signOut = () => persist(null, null);
 
   return (
-    <AuthContext.Provider value={{ user, signInDemo, joinAsGuest, signOut }}>
+    <AuthContext.Provider value={{ user, token, isLoading, login, register, joinAsGuest, signOut }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Mic,
@@ -19,62 +19,262 @@ import {
   Send,
   X,
   Crown,
-  Download,
   Smile,
+  Clock,
+  AlertCircle,
+  WifiOff,
+  UserCheck,
+  UserX,
 } from 'lucide-react';
-import {
-  MOCK_FILES,
-  MOCK_MESSAGES,
-  MOCK_PARTICIPANTS,
-  type MockChatMessage,
-} from '../data/mock';
+import type {
+  ChatMessageDTO,
+  ParticipantState,
+  RecordingStateDTO,
+  WaitingParticipant,
+} from '@meeting-point/shared';
+import { useAuth } from '../context/AuthContext';
+import { createMeetingSocket, type MeetingSocket } from '../socket/socket';
 import { formatClockTime, formatDuration, getInitials } from '../utils/meeting';
 
 type DrawerTab = 'info' | 'people' | 'chat' | 'files' | null;
 type LayoutMode = 'grid' | 'spotlight';
+type RoomPhase = 'connecting' | 'waiting' | 'joined' | 'denied' | 'removed' | 'error';
 
 interface LobbyNavState {
   displayName?: string;
   isMicOn?: boolean;
   isCameraOn?: boolean;
-  isHost?: boolean;
+}
+
+const AVATAR_COLORS = ['#1d5fe6', '#137333', '#c26401', '#7627bb', '#007b83', '#b80672'];
+
+function avatarColorFor(peerId: string): string {
+  let hash = 0;
+  for (let i = 0; i < peerId.length; i++) {
+    hash = (hash * 31 + peerId.charCodeAt(i)) | 0;
+  }
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
 /**
- * Meeting Room — modeled directly after Google Meet's iconic layout:
- * - Full-bleed dark charcoal stage (#202124) with rounded-xl participant tiles
- * - Detached, floating rounded-2xl right side panel card (Info, People, Chat, Files)
- * - Clean 3-zone bottom bar: [Clock | code]  [circular controls + red pill leave]  [panel icons]
+ * Meeting Room — connected to the real Socket.IO server (Phase 3):
+ * - Authenticates with JWT in handshake
+ * - Joins room, handles waiting room / admit / deny / reconnection
+ * - Syncs real participant list, mic/camera/hand state, and live chat
+ * Native WebRTC A/V streaming connects in Phase 4.
  */
 export const MeetingRoomPage: React.FC = () => {
-  const { code = 'kpm-qzrt-vbn' } = useParams<{ code: string }>();
+  const { code = '' } = useParams<{ code: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, token } = useAuth();
   const navState = (location.state as LobbyNavState | null) ?? {};
 
-  const selfName = navState.displayName || 'You';
-  const isHost = navState.isHost ?? true;
+  const [roomPhase, setRoomPhase] = useState<RoomPhase>('connecting');
+  const [statusMessage, setStatusMessage] = useState('Connecting to meeting…');
+  const [socketConnected, setSocketConnected] = useState(false);
+
+  const [participants, setParticipants] = useState<ParticipantState[]>([]);
+  const [waiting, setWaiting] = useState<WaitingParticipant[]>([]);
+  const [hostId, setHostId] = useState<string>('');
+  const [messages, setMessages] = useState<ChatMessageDTO[]>([]);
+  const [recording, setRecording] = useState<RecordingStateDTO>({ isRecording: false });
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const [isMicOn, setIsMicOn] = useState(navState.isMicOn ?? true);
   const [isCameraOn, setIsCameraOn] = useState(navState.isCameraOn ?? false);
   const [isHandRaised, setIsHandRaised] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+
   const [layout, setLayout] = useState<LayoutMode>('grid');
   const [drawer, setDrawer] = useState<DrawerTab>(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [elapsed, setElapsed] = useState(0);
-  const [unreadCount, setUnreadCount] = useState(MOCK_MESSAGES.length);
-  const [messages, setMessages] = useState<MockChatMessage[]>(MOCK_MESSAGES);
   const [draft, setDraft] = useState('');
 
+  const socketRef = useRef<MeetingSocket | null>(null);
+  const drawerRef = useRef<DrawerTab>(drawer);
+  drawerRef.current = drawer;
+
+  const isHost = Boolean(user && hostId && user.id === hostId);
+
+  // Elapsed meeting timer + live clock
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setElapsed((s) => s + 1);
       setNow(new Date());
+      if (roomPhase === 'joined') setElapsed((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [roomPhase]);
+
+  // Connect Socket.IO & manage room lifecycle
+  useEffect(() => {
+    if (!code) {
+      navigate('/');
+      return;
+    }
+    if (!token || !user) {
+      // Redirect through lobby so guests get a real JWT first
+      navigate(`/lobby/${code}`, { replace: true });
+      return;
+    }
+
+    const socket = createMeetingSocket(token);
+    socketRef.current = socket;
+
+    const emitJoin = () => {
+      socket.emit(
+        'room:join',
+        {
+          roomCode: code,
+          isMicOn: navState.isMicOn ?? true,
+          isCameraOn: navState.isCameraOn ?? false,
+        },
+        (res) => {
+          if (!res.ok) {
+            setRoomPhase('error');
+            setStatusMessage(res.error?.message || 'Unable to join this room.');
+          }
+        }
+      );
+    };
+
+    socket.on('connect', () => {
+      setSocketConnected(true);
+      emitJoin();
+    });
+
+    socket.on('disconnect', () => {
+      setSocketConnected(false);
+    });
+
+    socket.on('connect_error', (err) => {
+      setSocketConnected(false);
+      setRoomPhase('error');
+      setStatusMessage(
+        err.message === 'INVALID_TOKEN' || err.message === 'AUTH_REQUIRED'
+          ? 'Your session expired. Please rejoin from the lobby.'
+          : 'Cannot reach the Meeting Point server. Make sure the backend is running.'
+      );
+    });
+
+    socket.on('room:waiting', (payload) => {
+      setRoomPhase('waiting');
+      setStatusMessage(payload.message);
+    });
+
+    socket.on('room:denied', (payload) => {
+      setRoomPhase('denied');
+      setStatusMessage(payload.reason);
+    });
+
+    socket.on('room:removed', (payload) => {
+      setRoomPhase('removed');
+      setStatusMessage(payload.reason);
+    });
+
+    socket.on('room:joined', (snapshot) => {
+      setHostId(snapshot.hostId);
+      setParticipants(snapshot.participants);
+      setWaiting(snapshot.waiting);
+      setMessages(snapshot.chatHistory);
+      setRecording(snapshot.recording);
+      setIsMicOn(snapshot.self.isMicOn);
+      setIsCameraOn(snapshot.self.isCameraOn);
+      setIsHandRaised(snapshot.self.isHandRaised);
+      setRoomPhase('joined');
+    });
+
+    socket.on('peer:joined', ({ participant }) => {
+      setParticipants((prev) => {
+        const without = prev.filter((p) => p.peerId !== participant.peerId);
+        return [...without, participant];
+      });
+    });
+
+    socket.on('peer:reconnected', ({ participant }) => {
+      setParticipants((prev) =>
+        prev.map((p) => (p.peerId === participant.peerId ? participant : p))
+      );
+    });
+
+    socket.on('peer:disconnected', ({ peerId }) => {
+      setParticipants((prev) =>
+        prev.map((p) => (p.peerId === peerId ? { ...p, connected: false } : p))
+      );
+    });
+
+    socket.on('peer:left', ({ peerId }) => {
+      setParticipants((prev) => prev.filter((p) => p.peerId !== peerId));
+    });
+
+    socket.on('peer:media-state', (state) => {
+      setParticipants((prev) =>
+        prev.map((p) =>
+          p.peerId === state.peerId
+            ? {
+                ...p,
+                isMicOn: state.isMicOn,
+                isCameraOn: state.isCameraOn,
+                isSharingScreen: state.isSharingScreen,
+                isHandRaised: state.isHandRaised,
+              }
+            : p
+        )
+      );
+    });
+
+    socket.on('waiting:updated', ({ waiting: nextWaiting }) => {
+      setWaiting(nextWaiting);
+    });
+
+    socket.on('chat:message', (msg) => {
+      setMessages((prev) => [...prev, msg]);
+      if (drawerRef.current !== 'chat' && msg.senderId !== user.id) {
+        setUnreadCount((c) => c + 1);
+      }
+    });
+
+    socket.on('recording:updated', (next) => {
+      setRecording(next);
+    });
+
+    socket.connect();
+
+    return () => {
+      if (socket.connected) {
+        socket.emit('room:leave', { roomCode: code });
+      }
+      socket.disconnect();
+      socketRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, token, user?.id]);
+
+  const toggleMic = () => {
+    const next = !isMicOn;
+    setIsMicOn(next);
+    socketRef.current?.emit('peer:media-state', { roomCode: code, isMicOn: next });
+  };
+
+  const toggleCamera = () => {
+    const next = !isCameraOn;
+    setIsCameraOn(next);
+    socketRef.current?.emit('peer:media-state', { roomCode: code, isCameraOn: next });
+  };
+
+  const toggleHand = () => {
+    const next = !isHandRaised;
+    setIsHandRaised(next);
+    socketRef.current?.emit('peer:media-state', { roomCode: code, isHandRaised: next });
+  };
+
+  const toggleSharing = () => {
+    const next = !isSharing;
+    setIsSharing(next);
+    socketRef.current?.emit('peer:media-state', { roomCode: code, isSharingScreen: next });
+  };
 
   const toggleDrawer = (tab: Exclude<DrawerTab, null>) => {
     setDrawer((prev) => {
@@ -82,6 +282,12 @@ export const MeetingRoomPage: React.FC = () => {
       if (next === 'chat') setUnreadCount(0);
       return next;
     });
+  };
+
+  const handleLeave = () => {
+    socketRef.current?.emit('room:leave', { roomCode: code });
+    socketRef.current?.disconnect();
+    navigate('/dashboard');
   };
 
   const handleCopyInvite = async () => {
@@ -98,62 +304,112 @@ export const MeetingRoomPage: React.FC = () => {
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text) return;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `m-${Date.now()}`,
-        sender: selfName,
-        text,
-        time: formatClockTime(new Date()),
-        isSelf: true,
-      },
-    ]);
-    setDraft('');
+    if (!text || !socketRef.current) return;
+    socketRef.current.emit('chat:send', { roomCode: code, text }, (res) => {
+      if (res.ok) setDraft('');
+    });
   };
 
-  const allParticipants = [
-    {
-      id: 'self',
-      name: `${selfName} (You)`,
-      isHost,
-      isMicOn,
-      isCameraOn,
-      handRaised: isHandRaised,
-      isSpeaking: false,
-      avatarColor: '#1d5fe6',
-    },
-    ...MOCK_PARTICIPANTS,
-  ];
+  const admitPeer = (targetPeerId: string) => {
+    socketRef.current?.emit('host:admit', { roomCode: code, targetPeerId });
+  };
 
-  const spotlightPeer = allParticipants.find((p) => p.isSpeaking) ?? allParticipants[0];
-  const stripPeers = allParticipants.filter((p) => p.id !== spotlightPeer.id);
+  const denyPeer = (targetPeerId: string) => {
+    socketRef.current?.emit('host:deny', { roomCode: code, targetPeerId });
+  };
+
   const inviteUrl = `${window.location.origin}/lobby/${code}`;
+  const gridCols =
+    participants.length <= 1
+      ? 'grid-cols-1 max-w-4xl mx-auto w-full'
+      : participants.length <= 2
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : participants.length <= 4
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+
+  const spotlightPeer = participants[0];
+  const stripPeers = participants.slice(1);
+
+  // Non-joined states: Connecting / Waiting Room / Denied / Removed / Error
+  if (roomPhase !== 'joined') {
+    return (
+      <div
+        className="h-screen flex items-center justify-center p-6"
+        style={{ backgroundColor: '#202124', color: '#e8eaed' }}
+      >
+        <div className="max-w-md w-full rounded-3xl p-8 text-center bg-[#292b2e] border border-[#3c4043] space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-full bg-[#3c4043] flex items-center justify-center">
+            {roomPhase === 'waiting' || roomPhase === 'connecting' ? (
+              <Clock className="w-7 h-7 text-[#8ab4f8]" />
+            ) : (
+              <AlertCircle className="w-7 h-7 text-[#f28b82]" />
+            )}
+          </div>
+          <h1 className="text-2xl font-normal">
+            {roomPhase === 'connecting' && 'Joining meeting…'}
+            {roomPhase === 'waiting' && 'Asking to be let in…'}
+            {roomPhase === 'denied' && 'You can’t join this call'}
+            {roomPhase === 'removed' && 'Removed from meeting'}
+            {roomPhase === 'error' && 'Unable to join'}
+          </h1>
+          <p className="text-sm text-[#9aa0a6]">{statusMessage}</p>
+          <p className="font-mono-code text-xs text-[#80868b]">{code}</p>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="mt-2 h-11 px-6 rounded-full text-sm font-medium bg-[#8ab4f8] text-[#202124] cursor-pointer hover:brightness-105"
+          >
+            Return home
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
       className="h-screen flex flex-col overflow-hidden"
       style={{ backgroundColor: '#202124', color: '#e8eaed' }}
     >
-      {/* Main stage + Google Meet detached floating side card */}
+      {/* Subtle connection warning if socket temporarily drops */}
+      {!socketConnected && (
+        <div className="px-4 py-1.5 text-xs bg-[#3a3015] text-[#fdd663] flex items-center justify-center gap-2 shrink-0">
+          <WifiOff className="w-3.5 h-3.5" />
+          Connection lost — attempting to reconnect…
+        </div>
+      )}
+
+      {/* Prominent recording notice if active */}
+      {recording.isRecording && (
+        <div className="px-4 py-1.5 text-xs bg-[#3c1e1c] text-[#f6aea9] flex items-center justify-center gap-2 shrink-0">
+          <span className="w-2 h-2 rounded-full bg-[#ea4335] animate-pulse" />
+          {recording.startedByName || 'Host'} is recording this meeting
+        </div>
+      )}
+
+      {/* Stage + Floating rounded side panel */}
       <div className="flex-1 flex min-h-0 p-3 sm:p-4 gap-3 sm:gap-4">
-        {/* Video grid / spotlight */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0">
-          {layout === 'grid' ? (
-            <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3 min-h-0 auto-rows-fr">
-              {allParticipants.map((p) => (
-                <ParticipantTile key={p.id} participant={p} />
+          {layout === 'grid' || participants.length <= 1 ? (
+            <div className={`flex-1 grid ${gridCols} gap-3 min-h-0 auto-rows-fr`}>
+              {participants.map((p) => (
+                <ParticipantTile key={p.peerId} participant={p} isSelf={p.peerId === user?.id} />
               ))}
             </div>
           ) : (
             <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0">
               <div className="flex-1 min-h-0">
-                <ParticipantTile participant={spotlightPeer} large />
+                <ParticipantTile
+                  participant={spotlightPeer}
+                  isSelf={spotlightPeer.peerId === user?.id}
+                  large
+                />
               </div>
               <div className="flex lg:flex-col gap-2.5 lg:w-52 overflow-auto shrink-0">
                 {stripPeers.map((p) => (
-                  <div key={p.id} className="w-40 lg:w-full h-24 lg:h-32 shrink-0">
-                    <ParticipantTile participant={p} compact />
+                  <div key={p.peerId} className="w-40 lg:w-full h-24 lg:h-32 shrink-0">
+                    <ParticipantTile participant={p} isSelf={p.peerId === user?.id} compact />
                   </div>
                 ))}
               </div>
@@ -161,18 +417,10 @@ export const MeetingRoomPage: React.FC = () => {
           )}
         </main>
 
-        {/* Detached rounded side panel (exact Google Meet geometry) */}
+        {/* Detached floating rounded-2xl right panel */}
         {drawer && (
           <aside
-            aria-label={
-              drawer === 'info'
-                ? 'Meeting details'
-                : drawer === 'people'
-                ? 'People'
-                : drawer === 'chat'
-                ? 'In-call messages'
-                : 'Shared files'
-            }
+            aria-label={drawer}
             className="w-[calc(100%-24px)] sm:w-[340px] lg:w-[360px] rounded-2xl flex flex-col shrink-0 fixed inset-y-3 right-3 z-30 sm:static sm:inset-auto shadow-xl overflow-hidden"
             style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text)' }}
           >
@@ -213,73 +461,121 @@ export const MeetingRoomPage: React.FC = () => {
                 </div>
                 <div className="pt-3 border-t text-xs space-y-1.5" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
                   <p>Elapsed time: {formatDuration(elapsed)}</p>
-                  <p>Topology: Peer-to-peer WebRTC mesh (max 6)</p>
-                  <p>Encryption: Mandatory DTLS-SRTP</p>
+                  <p>Signaling: Connected (Socket.IO + JWT)</p>
+                  <p>Media streaming: Next in Phase 4 (WebRTC)</p>
                 </div>
               </div>
             )}
 
             {drawer === 'people' && (
-              <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-1">
-                <p className="px-2 pb-2 text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                  In call ({allParticipants.length})
-                </p>
-                {allParticipants.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 px-2 py-2.5 rounded-xl hover:bg-[var(--bg-subtle)]"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
-                        style={{ backgroundColor: p.avatarColor }}
-                      >
-                        {getInitials(p.name.replace(' (You)', ''))}
+              <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-3">
+                {/* Waiting room queue for host */}
+                {isHost && waiting.length > 0 && (
+                  <div className="rounded-xl p-3 space-y-2" style={{ backgroundColor: 'var(--accent-soft)' }}>
+                    <p className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
+                      Waiting to join ({waiting.length})
+                    </p>
+                    {waiting.map((w) => (
+                      <div key={w.peerId} className="flex items-center justify-between gap-2 text-sm">
+                        <span className="truncate font-medium">{w.name}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => denyPeer(w.peerId)}
+                            title="Deny"
+                            className="p-1.5 rounded-full hover:bg-black/10 cursor-pointer"
+                            style={{ color: 'var(--danger)' }}
+                          >
+                            <UserX className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => admitPeer(w.peerId)}
+                            title="Admit"
+                            className="px-2.5 py-1 rounded-full text-xs font-medium btn-primary cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <UserCheck className="w-3.5 h-3.5" />
+                            Admit
+                          </button>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium truncate">{p.name}</p>
-                        {p.isHost && (
-                          <p className="text-[11px] inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                            <Crown className="w-3 h-3" style={{ color: 'var(--accent)' }} />
-                            Meeting host
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    In call ({participants.length})
+                  </p>
+                  {participants.map((p) => (
+                    <div
+                      key={p.peerId}
+                      className="flex items-center justify-between gap-2 px-2 py-2.5 rounded-xl hover:bg-[var(--bg-subtle)]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
+                          style={{ backgroundColor: avatarColorFor(p.peerId) }}
+                        >
+                          {getInitials(p.name)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">
+                            {p.name}
+                            {p.peerId === user?.id ? ' (You)' : ''}
                           </p>
+                          <p className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                            {p.isHost && (
+                              <span className="inline-flex items-center gap-0.5">
+                                <Crown className="w-3 h-3" style={{ color: 'var(--accent)' }} />
+                                Host
+                              </span>
+                            )}
+                            {!p.connected && <span style={{ color: 'var(--amber)' }}>Reconnecting…</span>}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0" style={{ color: 'var(--text-muted)' }}>
+                        {p.isHandRaised && <Hand className="w-4 h-4 text-[#b06000]" />}
+                        {p.isMicOn ? (
+                          <Mic className="w-4 h-4" />
+                        ) : (
+                          <MicOff className="w-4 h-4" style={{ color: 'var(--danger)' }} />
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {p.handRaised && <Hand className="w-4 h-4 text-[#b06000]" />}
-                      {p.isMicOn ? (
-                        <Mic className="w-4 h-4" />
-                      ) : (
-                        <MicOff className="w-4 h-4" style={{ color: 'var(--danger)' }} />
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             )}
 
             {drawer === 'chat' && (
               <>
                 <div className="mx-4 mb-2 px-3 py-2 rounded-lg text-[11px]" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
-                  Messages can only be seen by people in the call and are cleared when the call ends.
+                  Messages are visible to everyone currently in the call.
                 </div>
                 <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3.5">
-                  {messages.map((msg) => (
-                    <div key={msg.id}>
-                      <div className="flex items-baseline gap-2 mb-0.5">
-                        <span className="text-[13px] font-medium">
-                          {msg.isSelf ? 'You' : msg.sender}
-                        </span>
-                        <span className="text-[11px]" style={{ color: 'var(--text-subtle)' }}>
-                          {msg.time}
-                        </span>
+                  {messages.length === 0 ? (
+                    <p className="text-xs text-center pt-8" style={{ color: 'var(--text-subtle)' }}>
+                      No messages yet. Say hello!
+                    </p>
+                  ) : (
+                    messages.map((msg) => (
+                      <div key={msg.id}>
+                        <div className="flex items-baseline gap-2 mb-0.5">
+                          <span className="text-[13px] font-medium">
+                            {msg.senderId === user?.id ? 'You' : msg.senderName}
+                          </span>
+                          <span className="text-[11px]" style={{ color: 'var(--text-subtle)' }}>
+                            {formatClockTime(new Date(msg.sentAt))}
+                          </span>
+                        </div>
+                        <p className="text-[13px] leading-relaxed break-words" style={{ color: 'var(--text)' }}>
+                          {msg.text}
+                        </p>
                       </div>
-                      <p className="text-[13px] leading-relaxed break-words" style={{ color: 'var(--text)' }}>
-                        {msg.text}
-                      </p>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
                 <form onSubmit={handleSendMessage} className="p-3 shrink-0">
                   <div
@@ -312,39 +608,16 @@ export const MeetingRoomPage: React.FC = () => {
             {drawer === 'files' && (
               <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-3">
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Direct peer-to-peer transfers over <span className="font-mono-code">RTCDataChannel</span> connect in Phase 9.
+                  Direct peer-to-peer file sharing over <span className="font-mono-code">RTCDataChannel</span> connects in Phase 9.
                 </p>
-                {MOCK_FILES.map((file) => (
-                  <div
-                    key={file.id}
-                    className="p-3 rounded-xl flex items-center justify-between gap-2"
-                    style={{ backgroundColor: 'var(--bg-subtle)' }}
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{file.name}</p>
-                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {file.sizeLabel} · {file.sender}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled
-                      title="Available in Phase 9"
-                      className="w-8 h-8 rounded-full inline-flex items-center justify-center opacity-50"
-                    >
-                      <Download className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
               </div>
             )}
           </aside>
         )}
       </div>
 
-      {/* Iconic Google Meet 3-zone bottom control bar */}
+      {/* Google Meet 3-zone bottom bar */}
       <footer className="h-[80px] px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0">
-        {/* Left: Live time | Meeting code */}
         <div className="hidden md:flex items-center gap-3 min-w-[200px] text-[15px] text-[#e8eaed]">
           <span className="tabular-nums font-medium">{formatClockTime(now)}</span>
           <span className="h-4 w-px bg-[#5f6368]" />
@@ -363,13 +636,12 @@ export const MeetingRoomPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Center: Circular Meet controls + red pill Leave button */}
         <div className="flex items-center justify-center gap-2 sm:gap-3 flex-1 md:flex-none">
           <RoundControl
             active={!isMicOn}
             danger={!isMicOn}
             label={isMicOn ? 'Turn off microphone' : 'Turn on microphone'}
-            onClick={() => setIsMicOn((v) => !v)}
+            onClick={toggleMic}
           >
             {isMicOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
           </RoundControl>
@@ -378,7 +650,7 @@ export const MeetingRoomPage: React.FC = () => {
             active={!isCameraOn}
             danger={!isCameraOn}
             label={isCameraOn ? 'Turn off camera' : 'Turn on camera'}
-            onClick={() => setIsCameraOn((v) => !v)}
+            onClick={toggleCamera}
           >
             {isCameraOn ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
           </RoundControl>
@@ -395,7 +667,7 @@ export const MeetingRoomPage: React.FC = () => {
           <RoundControl
             active={isSharing}
             label={isSharing ? 'Stop presenting' : 'Present now (Phase 5)'}
-            onClick={() => setIsSharing((v) => !v)}
+            onClick={toggleSharing}
           >
             <ScreenShare className="w-5 h-5" />
           </RoundControl>
@@ -403,7 +675,7 @@ export const MeetingRoomPage: React.FC = () => {
           <RoundControl
             active={isHandRaised}
             label={isHandRaised ? 'Lower hand' : 'Raise hand'}
-            onClick={() => setIsHandRaised((v) => !v)}
+            onClick={toggleHand}
           >
             <Hand className="w-5 h-5" />
           </RoundControl>
@@ -419,7 +691,7 @@ export const MeetingRoomPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => navigate('/dashboard')}
+            onClick={handleLeave}
             aria-label="Leave call"
             title="Leave call"
             className="h-11 px-5 rounded-full inline-flex items-center justify-center text-white cursor-pointer transition hover:brightness-110 ml-1"
@@ -429,7 +701,6 @@ export const MeetingRoomPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Right: Panel toggle icons */}
         <div className="flex items-center justify-end gap-1 min-w-[140px] md:min-w-[200px]">
           <SideIconButton
             active={drawer === 'info'}
@@ -443,7 +714,8 @@ export const MeetingRoomPage: React.FC = () => {
           <SideIconButton
             active={drawer === 'people'}
             label="Show everyone"
-            badge={allParticipants.length}
+            badge={participants.length + (isHost ? waiting.length : 0)}
+            accentBadge={isHost && waiting.length > 0}
             onClick={() => toggleDrawer('people')}
           >
             <Users className="w-5 h-5" />
@@ -472,40 +744,29 @@ export const MeetingRoomPage: React.FC = () => {
   );
 };
 
-interface ParticipantTileProps {
-  participant: {
-    id: string;
-    name: string;
-    isHost: boolean;
-    isMicOn: boolean;
-    isCameraOn: boolean;
-    isSpeaking?: boolean;
-    handRaised?: boolean;
-    avatarColor: string;
-  };
+const ParticipantTile: React.FC<{
+  participant: ParticipantState;
+  isSelf: boolean;
   large?: boolean;
   compact?: boolean;
-}
-
-const ParticipantTile: React.FC<ParticipantTileProps> = ({ participant, large, compact }) => {
+}> = ({ participant, isSelf, large, compact }) => {
   return (
     <div
       className="relative w-full h-full rounded-xl overflow-hidden flex items-center justify-center min-h-[120px]"
       style={{
         backgroundColor: '#3c4043',
-        boxShadow: participant.isSpeaking ? 'inset 0 0 0 3px #8ab4f8' : 'none',
+        opacity: participant.connected ? 1 : 0.65,
       }}
     >
       <div
         className={`rounded-full flex items-center justify-center font-medium text-white ${
           large ? 'w-28 h-28 text-3xl' : compact ? 'w-11 h-11 text-sm' : 'w-20 h-20 sm:w-24 sm:h-24 text-2xl'
         }`}
-        style={{ backgroundColor: participant.avatarColor }}
+        style={{ backgroundColor: avatarColorFor(participant.peerId) }}
       >
-        {getInitials(participant.name.replace(' (You)', ''))}
+        {getInitials(participant.name)}
       </div>
 
-      {/* Top-right muted indicator like Google Meet */}
       {!participant.isMicOn && (
         <span
           className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-[#202124]/65 flex items-center justify-center"
@@ -515,7 +776,7 @@ const ParticipantTile: React.FC<ParticipantTileProps> = ({ participant, large, c
         </span>
       )}
 
-      {participant.handRaised && participant.isMicOn && (
+      {participant.isHandRaised && participant.isMicOn && (
         <span
           className="absolute top-2.5 right-2.5 px-2 py-1 rounded-full bg-[#202124]/75 text-[#fdd663] text-xs inline-flex items-center gap-1"
           title="Hand raised"
@@ -524,9 +785,10 @@ const ParticipantTile: React.FC<ParticipantTileProps> = ({ participant, large, c
         </span>
       )}
 
-      {/* Bottom-left participant name */}
       <span className="absolute bottom-3 left-3.5 text-[13px] font-medium text-white drop-shadow-sm truncate max-w-[80%]">
         {participant.name}
+        {isSelf ? ' (You)' : ''}
+        {!participant.connected ? ' · reconnecting' : ''}
       </span>
     </div>
   );

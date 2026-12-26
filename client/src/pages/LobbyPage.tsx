@@ -146,20 +146,38 @@ export const LobbyPage: React.FC = () => {
     streamRef.current?.getVideoTracks().forEach((t) => (t.enabled = isCameraOn));
   }, [isCameraOn]);
 
-  const handleJoinRoom = (e: React.FormEvent) => {
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState('');
+
+  const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
+    setJoinError('');
     const finalName = displayName.trim() || user?.name || 'Guest';
-    if (!user) joinAsGuest(finalName);
-    stopStream();
-    navigate(`/room/${code}`, {
-      state: {
-        displayName: finalName,
-        isMicOn: deviceStatus === 'ready' ? isMicOn : false,
-        isCameraOn: deviceStatus === 'ready' ? isCameraOn : false,
-        isHost: navState.isCreator ?? true,
-        waitingRoom,
-      },
-    });
+    if (finalName.length < 2) {
+      setJoinError('Please enter a name (at least 2 characters).');
+      return;
+    }
+
+    setJoining(true);
+    try {
+      // Ensure the user holds a valid JWT (guest token if not signed in)
+      if (!user) {
+        await joinAsGuest(finalName);
+      }
+      stopStream();
+      navigate(`/room/${code}`, {
+        state: {
+          displayName: finalName,
+          isMicOn: deviceStatus === 'ready' ? isMicOn : false,
+          isCameraOn: deviceStatus === 'ready' ? isCameraOn : false,
+          waitingRoom,
+        },
+      });
+    } catch {
+      setJoinError('Could not reach the server. Please make sure the backend is running.');
+    } finally {
+      setJoining(false);
+    }
   };
 
   const showVideo = deviceStatus === 'ready' && isCameraOn;
@@ -402,12 +420,23 @@ export const LobbyPage: React.FC = () => {
             </div>
           )}
 
+          {joinError && (
+            <p
+              role="alert"
+              className="text-xs font-medium px-3 py-2 rounded-lg max-w-xs mx-auto"
+              style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+            >
+              {joinError}
+            </p>
+          )}
+
           <div className="flex items-center justify-center gap-3 pt-1">
             <button
               type="submit"
+              disabled={joining}
               className="h-12 px-8 rounded-full text-sm font-medium btn-primary cursor-pointer"
             >
-              Join now
+              {joining ? 'Joining…' : 'Join now'}
             </button>
             <Link
               to="/"

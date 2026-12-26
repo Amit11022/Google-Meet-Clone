@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Mail, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { ApiError } from '../api/client';
 import { MeetingPointLogo } from './MeetingPointLogo';
 
 interface AuthModalProps {
@@ -16,12 +17,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { signInDemo, joinAsGuest } = useAuth();
+  const { login, register, joinAsGuest } = useAuth();
   const [mode, setMode] = useState<'login' | 'signup' | 'guest'>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     setMode(initialMode);
@@ -39,7 +41,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -48,28 +50,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setError('Please enter a display name (at least 2 characters).');
         return;
       }
-      joinAsGuest(name);
+    } else {
+      if (!email.includes('@')) {
+        setError('Please enter a valid email address.');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters.');
+        return;
+      }
+      if (mode === 'signup' && name.trim().length < 2) {
+        setError('Please enter your name.');
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      if (mode === 'guest') {
+        await joinAsGuest(name.trim());
+      } else if (mode === 'signup') {
+        await register(name.trim(), email.trim(), password);
+      } else {
+        await login(email.trim(), password);
+      }
       onSuccess?.();
       onClose();
-      return;
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('Could not reach the server. Is the backend running?');
+      }
+    } finally {
+      setSubmitting(false);
     }
-
-    if (!email.includes('@')) {
-      setError('Please enter a valid email address.');
-      return;
-    }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
-    if (mode === 'signup' && name.trim().length < 2) {
-      setError('Please enter your name.');
-      return;
-    }
-
-    signInDemo(name || email.split('@')[0], email);
-    onSuccess?.();
-    onClose();
   };
 
   return (
@@ -105,7 +120,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
             {mode === 'guest'
               ? 'Enter the name participants will see in the call.'
-              : 'Preview mode — real JWT + MongoDB auth connects in Phase 3.'}
+              : 'Use your email account secured with JWT & MongoDB.'}
           </p>
         </div>
 
@@ -214,11 +229,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           <button
             type="submit"
+            disabled={submitting}
             className="w-full rounded-full py-2.5 text-sm font-medium btn-primary cursor-pointer"
           >
-            {mode === 'login' && 'Sign in'}
-            {mode === 'signup' && 'Create account'}
-            {mode === 'guest' && 'Continue as guest'}
+            {submitting
+              ? 'Please wait…'
+              : mode === 'login'
+              ? 'Sign in'
+              : mode === 'signup'
+              ? 'Create account'
+              : 'Continue as guest'}
           </button>
         </form>
       </div>

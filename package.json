@@ -4,12 +4,15 @@
   "private": true,
   "description": "Meeting Point — a clean, browser-native video meeting web app built with React, Vite, Express, Socket.IO, native WebRTC, and MongoDB.",
   "workspaces": [
+    "shared",
+    "server",
     "client"
   ],
   "scripts": {
-    "dev": "npm --workspace client run dev",
-    "build": "npm --workspace client run build",
-    "preview": "npm --workspace client run preview",
-    "typecheck": "npm --workspace client run typecheck"
+    "dev": "npm --workspace server run dev",
+    "dev:client": "npm --workspace client run dev",
+    "dev:server": "npm --workspace server run dev",
+    "build": "npm --workspace shared run build && npm --workspace server run build && npm --workspace client run build",
+    "typecheck": "npm --workspace shared run typecheck && npm --workspace server run typecheck && npm --workspace client run typecheck"
   }
 }
