@@ -10,7 +10,7 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-const STORAGE_KEY = 'canopy-theme';
+const STORAGE_KEY = 'meeting-point-theme';
 
 /**
  * Provides light/dark theme state synchronized with the `data-theme` attribute

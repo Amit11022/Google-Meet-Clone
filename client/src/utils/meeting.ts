@@ -1,34 +1,37 @@
 /**
- * Generates a readable Canopy meeting code like `oak-492-fin`
- * (easy to say aloud and share in chat).
+ * Generates a familiar 3-part meeting code like `kpm-qzrt-vbn`
+ * (easy to read aloud and paste into the join bar).
  */
-const WORDS = [
-  'oak', 'pine', 'fern', 'moss', 'vale', 'cove', 'reed', 'elm',
-  'birch', 'cedar', 'sage', 'wren', 'brook', 'glade', 'ridge', 'grove',
-];
+const LETTERS = 'abcdefghijkmnpqrstuvwxyz';
+
+function randomGroup(length: number): string {
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += LETTERS[Math.floor(Math.random() * LETTERS.length)];
+  }
+  return out;
+}
 
 export function generateMeetingCode(): string {
-  const a = WORDS[Math.floor(Math.random() * WORDS.length)];
-  const b = Math.floor(100 + Math.random() * 900);
-  const c = WORDS[Math.floor(Math.random() * WORDS.length)];
-  return `${a}-${b}-${c}`;
+  return `${randomGroup(3)}-${randomGroup(4)}-${randomGroup(3)}`;
 }
 
 export function normalizeMeetingCode(input: string): string {
   const trimmed = input.trim();
-  // Support pasting a full invite URL like http://localhost:5173/lobby/oak-492-fin
   const parts = trimmed.split('/').filter(Boolean);
   const last = parts[parts.length - 1] ?? trimmed;
   return last.toLowerCase().replace(/[^a-z0-9-]/g, '');
 }
 
 export function getInitials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('') || '?';
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('') || '?'
+  );
 }
 
 export function formatDuration(seconds: number): string {
@@ -37,4 +40,17 @@ export function formatDuration(seconds: number): string {
   const s = seconds % 60;
   const pad = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+/**
+ * Formats the live header clock like Google Meet: "5:50 PM • Sat, Dec 26"
+ */
+export function formatHeaderDateTime(date: Date): string {
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const day = date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  return `${time} • ${day}`;
+}
+
+export function formatClockTime(date: Date): string {
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }

@@ -3,23 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Canopy — calm, private, browser-native video meetings powered by WebRTC." />
-    <title>Canopy — Clear Video Meetings</title>
+    <meta name="description" content="Meeting Point — instant, encrypted browser-native video meetings powered by WebRTC." />
+    <title>Meeting Point — Video Calls &amp; Meetings</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <script>
-      // Apply saved or system theme before React paints to avoid flash of wrong theme.
+      // Apply saved theme before paint to prevent theme flash.
+      // Defaults to crisp light mode to match familiar video-meeting landing pages.
       (function () {
         try {
-          var saved = localStorage.getItem('canopy-theme');
-          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var theme = saved === 'light' || saved === 'dark' ? saved : prefersDark ? 'dark' : 'light';
+          var saved = localStorage.getItem('meeting-point-theme');
+          var theme = saved === 'dark' ? 'dark' : 'light';
           document.documentElement.setAttribute('data-theme', theme);
-        } catch (e) {}
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
       })();
     </script>
   </head>

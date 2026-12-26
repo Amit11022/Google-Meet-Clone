@@ -1,68 +1,76 @@
 @import "tailwindcss";
 
 /*
- * Canopy Design Tokens
- * Warm sand/alabaster light theme paired with deep pine/emerald primary accent,
- * and a calm charcoal-pine dark theme. All colors meet WCAG AA contrast targets.
+ * Meeting Point Design Tokens
+ * Clean, airy Google Meet-inspired layout with original royal cobalt-indigo branding
+ * (no Google logo, colors, or trademarks). High contrast light & dark themes.
  */
 :root,
 [data-theme="light"] {
-  --bg: #f7f6f2;
+  --bg: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-subtle: #eeece5;
-  --bg-glass: rgba(247, 246, 242, 0.84);
-  --border: #dcd8ce;
-  --border-strong: #c7c2b6;
-  --text: #18211d;
-  --text-muted: #52615a;
-  --text-subtle: #6e7d75;
-  --accent: #14634d;
-  --accent-hover: #0f4e3c;
-  --accent-soft: #e2f1eb;
+  --bg-subtle: #f1f3f4;
+  --bg-hover: #e8eaed;
+  --bg-glass: rgba(255, 255, 255, 0.92);
+  --border: #dadce0;
+  --border-strong: #bdc1c6;
+  --text: #202124;
+  --text-muted: #5f6368;
+  --text-subtle: #70757a;
+  --accent: #1d5fe6;
+  --accent-hover: #174ec2;
+  --accent-soft: #e8f0fe;
   --accent-text: #ffffff;
-  --amber: #c97f21;
-  --amber-soft: #fbf1e1;
-  --danger: #b9382c;
-  --danger-hover: #982b21;
-  --danger-soft: #fceae8;
-  --shadow-sm: 0 1px 2px rgba(18, 28, 23, 0.05);
-  --shadow-md: 0 10px 30px -12px rgba(18, 28, 23, 0.12);
-  --shadow-lg: 0 24px 60px -20px rgba(18, 28, 23, 0.18);
-  --stage-bg: #111815;
-  --stage-surface: #1b2420;
-  --stage-border: #2c3833;
-  --stage-text: #f1f4f2;
-  --stage-muted: #9aa8a1;
+  --amber: #b06000;
+  --amber-soft: #fef7e0;
+  --danger: #d93025;
+  --danger-hover: #b3261e;
+  --danger-soft: #fce8e6;
+  --success: #188038;
+  --shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.12), 0 1px 3px 1px rgba(60, 64, 67, 0.06);
+  --shadow-md: 0 4px 16px rgba(60, 64, 67, 0.12);
+  --shadow-lg: 0 12px 32px rgba(60, 64, 67, 0.18);
+  --stage-bg: #202124;
+  --stage-surface: #3c4043;
+  --stage-tile: #292b2e;
+  --stage-border: #3c4043;
+  --stage-text: #e8eaed;
+  --stage-muted: #9aa0a6;
+  --stage-active: #8ab4f8;
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --bg: #0e1412;
-  --bg-elevated: #151e1b;
-  --bg-subtle: #1c2723;
-  --bg-glass: rgba(14, 20, 18, 0.84);
-  --border: #26332e;
-  --border-strong: #34443e;
-  --text: #eef3f0;
-  --text-muted: #a1b0a8;
-  --text-subtle: #7f9087;
-  --accent: #42b894;
-  --accent-hover: #56c9a5;
-  --accent-soft: #16332a;
-  --accent-text: #091813;
-  --amber: #e2a24b;
-  --amber-soft: #2e2414;
-  --danger: #e05d50;
-  --danger-hover: #eb7266;
-  --danger-soft: #331917;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 24px 64px -20px rgba(0, 0, 0, 0.65);
-  --stage-bg: #0b100e;
-  --stage-surface: #141c19;
-  --stage-border: #24302b;
-  --stage-text: #eef3f0;
-  --stage-muted: #94a49c;
+  --bg: #131314;
+  --bg-elevated: #1e1f20;
+  --bg-subtle: #282a2c;
+  --bg-hover: #333537;
+  --bg-glass: rgba(19, 19, 20, 0.9);
+  --border: #3c4043;
+  --border-strong: #5f6368;
+  --text: #e8eaed;
+  --text-muted: #9aa0a6;
+  --text-subtle: #80868b;
+  --accent: #7cacf8;
+  --accent-hover: #9bc0fb;
+  --accent-soft: #1f3354;
+  --accent-text: #062e6f;
+  --amber: #fdd663;
+  --amber-soft: #3a3015;
+  --danger: #f28b82;
+  --danger-hover: #f6aea9;
+  --danger-soft: #3c1e1c;
+  --success: #81c995;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --stage-bg: #131314;
+  --stage-surface: #303134;
+  --stage-tile: #202124;
+  --stage-border: #3c4043;
+  --stage-text: #e8eaed;
+  --stage-muted: #9aa0a6;
+  --stage-active: #8ab4f8;
   color-scheme: dark;
 }
 
@@ -83,7 +91,7 @@
   }
 
   h1, h2, h3, h4, .font-display {
-    font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
     letter-spacing: -0.02em;
   }
 
@@ -91,7 +99,6 @@
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
-  /* Clear, accessible focus ring across all interactive elements */
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -102,21 +109,20 @@
   }
 }
 
-/* Reusable semantic helper classes for consistent surfaces */
 .surface-card {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
 }
 
 .btn-primary {
   background-color: var(--accent);
   color: var(--accent-text);
-  transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
 }
 
 .btn-primary:hover:not(:disabled) {
   background-color: var(--accent-hover);
+  box-shadow: 0 1px 3px rgba(29, 95, 230, 0.3);
 }
 
 .btn-primary:active:not(:disabled) {
@@ -124,7 +130,7 @@
 }
 
 .btn-primary:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -143,7 +149,7 @@
 .input-field {
   background-color: var(--bg-elevated);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
@@ -154,13 +160,13 @@
 .input-field:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -169,7 +175,7 @@
 }
 
 .animate-fade-in {
-  animation: fadeInUp 280ms ease-out both;
+  animation: fadeInUp 240ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {

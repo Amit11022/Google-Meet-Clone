@@ -3,74 +3,90 @@ import { useNavigate } from 'react-router-dom';
 import {
   Video,
   Keyboard,
+  ChevronLeft,
+  ChevronRight,
+  Link2,
   ShieldCheck,
   ScreenShare,
   MessageSquare,
   Paperclip,
   Disc,
   Users,
-  ArrowRight,
-  Mic,
-  MicOff,
-  Lock,
+  Check,
+  Copy,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
-import { CanopyLogo } from '../components/CanopyLogo';
+import { MeetingPointLogo } from '../components/MeetingPointLogo';
 import { generateMeetingCode, normalizeMeetingCode } from '../utils/meeting';
 
 interface LandingPageProps {
   onOpenAuth: (mode?: 'login' | 'signup' | 'guest') => void;
 }
 
+const SLIDES = [
+  {
+    id: 'link',
+    title: 'Get a link you can share',
+    description:
+      'Click New meeting to get a link you can send to people you want to meet with.',
+  },
+  {
+    id: 'present',
+    title: 'Share screens & files live',
+    description:
+      'Present a tab or window smoothly and send files directly peer-to-peer over WebRTC.',
+  },
+  {
+    id: 'safe',
+    title: 'Your meeting is safe',
+    description:
+      'No one can join a meeting unless invited or admitted by the host. All media uses DTLS-SRTP.',
+  },
+];
+
 const FEATURES = [
   {
     icon: ShieldCheck,
-    title: 'Direct & encrypted',
-    description:
-      'Peer-to-peer WebRTC media uses mandatory DTLS-SRTP encryption so calls flow directly between browsers.',
+    title: 'Encrypted peer-to-peer calls',
+    description: 'Native WebRTC media streams directly between browsers with mandatory DTLS-SRTP.',
   },
   {
     icon: ScreenShare,
-    title: 'Crisp screen sharing',
-    description:
-      'Share a window, tab, or display with instant track replacement and a focused presentation stage.',
+    title: 'Smooth screen sharing',
+    description: 'Switch between camera and screen via replaceTrack with a focused presentation layout.',
   },
   {
     icon: Paperclip,
-    title: 'Private file transfer',
-    description:
-      'Send files directly over RTCDataChannel with live progress, backpressure control, and safety prompts.',
+    title: 'Direct file transfer',
+    description: 'Chunked RTCDataChannel transfers with backpressure, progress bars, and safety warnings.',
   },
   {
     icon: Users,
     title: 'Waiting room & host controls',
-    description:
-      'Admit guests, request mutes, and keep small-group rooms (up to 6 peers) calm and well-moderated.',
+    description: 'Admit guests, request mute, and remove participants with server-enforced permissions.',
   },
   {
     icon: MessageSquare,
-    title: 'Focused in-room chat',
-    description:
-      'Clean, XSS-safe messaging with unread indicators, timestamps, and zero clutter beside the video stage.',
+    title: 'In-meeting chat',
+    description: 'Clean side-panel chat with timestamps, unread badges, and XSS-safe rendering.',
   },
   {
     icon: Disc,
-    title: 'Transparent recording',
-    description:
-      'Hosts can record meetings locally to WebM while every participant sees a clear recording indicator.',
+    title: 'Host recording',
+    description: 'Record locally to WebM with a visible recording indicator shown to everyone.',
   },
 ];
 
 /**
- * Canopy Landing Page:
- * - Clean editorial hero with "New meeting" and "Join with code"
- * - Realistic interactive preview card (no stock image needed)
- * - Feature grid, privacy/architecture note, and footer
+ * Meeting Point Landing Page — inspired by Google Meet's clean, spacious
+ * two-column layout: headline + "New meeting" pill + "Enter a code or link"
+ * on the left, interactive 3-slide circular carousel on the right.
  */
 export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
   const navigate = useNavigate();
   const [joinCode, setJoinCode] = useState('');
   const [codeError, setCodeError] = useState('');
+  const [slideIndex, setSlideIndex] = useState(0);
 
   const handleNewMeeting = () => {
     const code = generateMeetingCode();
@@ -81,54 +97,61 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
     e.preventDefault();
     const code = normalizeMeetingCode(joinCode);
     if (!code || code.length < 3) {
-      setCodeError('Enter a valid meeting code or paste an invite link.');
+      setCodeError('Enter a valid meeting code or invite link.');
       return;
     }
     setCodeError('');
     navigate(`/lobby/${code}`);
   };
 
+  const prevSlide = () => setSlideIndex((i) => (i - 1 + SLIDES.length) % SLIDES.length);
+  const nextSlide = () => setSlideIndex((i) => (i + 1) % SLIDES.length);
+  const activeSlide = SLIDES[slideIndex];
+
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar onOpenAuth={onOpenAuth} />
 
       <main className="flex-1">
-        {/* Hero */}
-        <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-14 pb-20 lg:pt-22 lg:pb-24">
-          <div className="grid lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+        {/* Google Meet-inspired spacious two-column hero */}
+        <section className="max-w-[1280px] mx-auto px-6 sm:px-10 pt-10 pb-16 lg:pt-20 lg:pb-24">
+          <div className="grid lg:grid-cols-12 gap-12 items-center">
+            {/* Left column */}
             <div className="lg:col-span-6 animate-fade-in">
-              <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold leading-[1.08] tracking-tight">
-                Unhurried video meetings, built for clarity.
+              <h1 className="text-[36px] sm:text-[44px] font-normal leading-[1.18] tracking-[-0.02em]">
+                Video calls and meetings for everyone
               </h1>
               <p
-                className="mt-5 text-base sm:text-lg leading-relaxed max-w-xl"
+                className="mt-4 text-[17px] sm:text-[18px] leading-[1.5] max-w-lg font-normal"
                 style={{ color: 'var(--text-muted)' }}
               >
-                Gather small teams of up to six under one private roof — native WebRTC video,
-                screen sharing, chat, peer-to-peer file transfers, and host recording with zero
-                bloat.
+                Connect, collaborate, and share from anywhere with{' '}
+                <span className="font-medium" style={{ color: 'var(--text)' }}>
+                  Meeting Point
+                </span>{' '}
+                — built with native WebRTC for up to 6 participants per room.
               </p>
 
-              {/* Primary CTA row */}
-              <div className="mt-8 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+              {/* Inline New meeting + Enter code or link + Join */}
+              <div className="mt-10 flex flex-col sm:flex-row sm:items-center gap-3">
                 <button
                   type="button"
                   onClick={handleNewMeeting}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-sm font-semibold btn-primary cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center gap-2.5 h-12 px-6 rounded-full text-sm font-medium btn-primary cursor-pointer shrink-0"
                 >
-                  <Video className="w-4 h-4" />
+                  <Video className="w-[18px] h-[18px]" />
                   New meeting
                 </button>
 
                 <form
                   onSubmit={handleJoinSubmit}
-                  className="flex flex-1 gap-2 max-w-md"
+                  className="flex items-center gap-2 flex-1 max-w-sm"
                   noValidate
                 >
                   <div className="relative flex-1">
                     <Keyboard
-                      className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      style={{ color: 'var(--text-subtle)' }}
+                      className="w-[18px] h-[18px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      style={{ color: 'var(--text-muted)' }}
                     />
                     <input
                       type="text"
@@ -137,145 +160,217 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                         setJoinCode(e.target.value);
                         if (codeError) setCodeError('');
                       }}
-                      placeholder="Enter code or link"
-                      aria-label="Meeting code or invite link"
-                      className="w-full rounded-xl py-3.5 pl-10 pr-3 text-sm input-field"
+                      placeholder="Enter a code or link"
+                      aria-label="Enter a code or link"
+                      className="w-full h-12 rounded-md pl-11 pr-3 text-[15px] input-field"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="px-4 py-3.5 rounded-xl text-sm font-semibold btn-secondary cursor-pointer inline-flex items-center gap-1 shrink-0"
+                    disabled={!joinCode.trim()}
+                    className="h-12 px-3 rounded-md text-sm font-medium transition cursor-pointer disabled:cursor-default"
+                    style={{
+                      color: joinCode.trim() ? 'var(--accent)' : 'var(--text-subtle)',
+                      opacity: joinCode.trim() ? 1 : 0.65,
+                    }}
                   >
                     Join
-                    <ArrowRight className="w-4 h-4" />
                   </button>
                 </form>
               </div>
 
               {codeError && (
-                <p
-                  role="alert"
-                  className="mt-2.5 text-xs font-medium"
-                  style={{ color: 'var(--danger)' }}
-                >
+                <p role="alert" className="mt-2 text-xs font-medium" style={{ color: 'var(--danger)' }}>
                   {codeError}
                 </p>
               )}
 
-              <p className="mt-5 text-xs" style={{ color: 'var(--text-subtle)' }}>
-                No install required · Join as a guest in seconds ·{' '}
-                <button
-                  type="button"
-                  onClick={() => onOpenAuth('guest')}
-                  className="underline underline-offset-2 hover:opacity-80 cursor-pointer"
-                  style={{ color: 'var(--accent)' }}
-                >
-                  Continue as guest
-                </button>
-              </p>
+              <div className="mt-10 pt-6 border-t" style={{ borderColor: 'var(--border)' }}>
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                  No account required to join —{' '}
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('guest')}
+                    className="font-medium hover:underline cursor-pointer"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    continue as a guest
+                  </button>{' '}
+                  or browse{' '}
+                  <a
+                    href="#features"
+                    className="font-medium hover:underline"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    all features
+                  </a>
+                  .
+                </p>
+              </div>
             </div>
 
-            {/* Right: Crafted meeting room preview */}
-            <div className="lg:col-span-6 animate-fade-in">
-              <div
-                className="rounded-2xl p-4 sm:p-5 border"
-                style={{
-                  backgroundColor: 'var(--stage-bg)',
-                  borderColor: 'var(--stage-border)',
-                  boxShadow: 'var(--shadow-lg)',
-                }}
-                aria-hidden="true"
-              >
-                <div className="flex items-center justify-between mb-3 px-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#42b894]" />
-                    <span className="font-mono-code text-xs text-[#9aa8a1]">fern-418-cove</span>
-                  </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#1f2d27] text-[#cfe5dc]">
-                    <Lock className="w-3 h-3 text-[#42b894]" />
-                    DTLS-SRTP
-                  </span>
-                </div>
+            {/* Right column: Interactive circular carousel (like Google Meet's onboarding carousel) */}
+            <div className="lg:col-span-6 flex flex-col items-center">
+              <div className="flex items-center justify-center gap-3 sm:gap-6 w-full max-w-[460px]">
+                <button
+                  type="button"
+                  onClick={prevSlide}
+                  aria-label="Previous slide"
+                  className="w-10 h-10 rounded-full inline-flex items-center justify-center hover:bg-[var(--bg-subtle)] transition shrink-0 cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
 
-                <div className="grid grid-cols-2 gap-3">
-                  {[
-                    { name: 'Maya Patel', initials: 'MP', bg: '#215344', speaking: true, muted: false },
-                    { name: 'Liam O’Connor', initials: 'LO', bg: '#2e4756', speaking: false, muted: true },
-                    { name: 'Hana Takahashi', initials: 'HT', bg: '#6c4932', speaking: false, muted: false },
-                    { name: 'You (Host)', initials: 'YO', bg: '#1b3a30', speaking: false, muted: false },
-                  ].map((tile) => (
+                {/* Circular graphic stage */}
+                <div
+                  className="w-[240px] h-[240px] sm:w-[290px] sm:h-[290px] rounded-full flex items-center justify-center relative shrink-0 transition-colors"
+                  style={{ backgroundColor: 'var(--accent-soft)' }}
+                >
+                  {activeSlide.id === 'link' && (
                     <div
-                      key={tile.name}
-                      className="relative aspect-[16/10] rounded-xl flex items-center justify-center overflow-hidden"
-                      style={{
-                        backgroundColor: 'var(--stage-surface)',
-                        boxShadow: tile.speaking ? 'inset 0 0 0 2px #42b894' : 'inset 0 0 0 1px #26332e',
-                      }}
+                      className="w-[82%] rounded-2xl p-4 surface-card animate-fade-in"
+                      style={{ boxShadow: 'var(--shadow-md)' }}
                     >
-                      <div
-                        className="w-12 h-12 rounded-full flex items-center justify-center font-display font-bold text-sm text-[#f1f4f2]"
-                        style={{ backgroundColor: tile.bg }}
-                      >
-                        {tile.initials}
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="text-xs font-medium" style={{ color: 'var(--text)' }}>
+                          Here’s your meeting link
+                        </span>
+                        <span
+                          className="w-6 h-6 rounded-full inline-flex items-center justify-center"
+                          style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                        </span>
                       </div>
-                      <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[11px] text-[#e7eeea]">
-                        <span className="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-xs truncate">
-                          {tile.name}
-                        </span>
-                        <span className="w-5 h-5 rounded-full bg-black/45 flex items-center justify-center shrink-0">
-                          {tile.muted ? (
-                            <MicOff className="w-3 h-3 text-[#e05d50]" />
-                          ) : (
-                            <Mic className="w-3 h-3 text-[#42b894]" />
-                          )}
-                        </span>
+                      <div
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[11px] font-mono-code"
+                        style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                      >
+                        <span className="truncate">kpm-qzrt-vbn</span>
+                        <Copy className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                      </div>
+                      <div className="mt-3 flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        <Check className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
+                        Ready to share with up to 6 people
                       </div>
                     </div>
-                  ))}
+                  )}
+
+                  {activeSlide.id === 'present' && (
+                    <div
+                      className="w-[84%] rounded-2xl p-3.5 surface-card animate-fade-in"
+                      style={{ boxShadow: 'var(--shadow-md)' }}
+                    >
+                      <div
+                        className="aspect-[16/10] rounded-lg p-3 flex flex-col justify-between"
+                        style={{ backgroundColor: 'var(--stage-bg)' }}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-[#e8eaed] font-medium inline-flex items-center gap-1">
+                            <ScreenShare className="w-3 h-3 text-[#8ab4f8]" />
+                            Presenting tab
+                          </span>
+                          <span className="w-2 h-2 rounded-full bg-[#81c995]" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <div className="col-span-2 h-11 rounded bg-[#2d3d5c]" />
+                          <div className="space-y-1.5">
+                            <div className="h-5 rounded bg-[#3c4043]" />
+                            <div className="h-4.5 rounded bg-[#3c4043]" />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        <span className="inline-flex items-center gap-1">
+                          <Paperclip className="w-3 h-3" style={{ color: 'var(--accent)' }} />
+                          slides.pdf
+                        </span>
+                        <span className="font-medium" style={{ color: 'var(--accent)' }}>100%</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeSlide.id === 'safe' && (
+                    <div
+                      className="w-[74%] rounded-2xl p-5 surface-card text-center animate-fade-in"
+                      style={{ boxShadow: 'var(--shadow-md)' }}
+                    >
+                      <div
+                        className="w-14 h-14 mx-auto rounded-full flex items-center justify-center mb-3"
+                        style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
+                      >
+                        <ShieldCheck className="w-7 h-7" />
+                      </div>
+                      <p className="text-sm font-medium">Protected room</p>
+                      <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        Waiting room on · DTLS-SRTP encrypted
+                      </p>
+                    </div>
+                  )}
                 </div>
 
-                {/* Decorative control bar */}
-                <div className="mt-4 flex items-center justify-center gap-2">
-                  <div className="h-8 w-8 rounded-full bg-[#24322c]" />
-                  <div className="h-8 w-8 rounded-full bg-[#24322c]" />
-                  <div className="h-8 w-8 rounded-full bg-[#24322c]" />
-                  <div className="h-8 px-3.5 rounded-full bg-[#b9382c] text-white text-[11px] font-medium flex items-center">
-                    Leave
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={nextSlide}
+                  aria-label="Next slide"
+                  className="w-10 h-10 rounded-full inline-flex items-center justify-center hover:bg-[var(--bg-subtle)] transition shrink-0 cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="mt-6 text-center max-w-xs min-h-[78px]">
+                <h2 className="text-[22px] font-normal">{activeSlide.title}</h2>
+                <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  {activeSlide.description}
+                </p>
+              </div>
+
+              {/* Pagination dots */}
+              <div className="mt-3 flex items-center gap-2" role="tablist" aria-label="Feature slides">
+                {SLIDES.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === slideIndex}
+                    aria-label={`Slide ${idx + 1}: ${s.title}`}
+                    onClick={() => setSlideIndex(idx)}
+                    className="w-2 h-2 rounded-full transition cursor-pointer"
+                    style={{
+                      backgroundColor: idx === slideIndex ? 'var(--accent)' : 'var(--border-strong)',
+                    }}
+                  />
+                ))}
               </div>
             </div>
           </div>
         </section>
 
-        {/* Features */}
+        {/* Clean feature grid below the fold */}
         <section
           id="features"
-          className="border-t py-20"
+          className="border-t py-16"
           style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-subtle)' }}
         >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6">
-            <div className="max-w-2xl">
-              <h2 className="text-2xl sm:text-3xl font-bold">
-                Everything a small team needs, nothing it doesn’t
-              </h2>
-              <p className="mt-3 text-sm sm:text-base" style={{ color: 'var(--text-muted)' }}>
-                Built on native browser WebRTC APIs with clean module boundaries so you can inspect
-                every handshake — or swap in an SFU later.
-              </p>
-            </div>
-
-            <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="max-w-[1200px] mx-auto px-6 sm:px-10">
+            <h2 className="text-2xl font-normal mb-2">Built for clear, reliable calls</h2>
+            <p className="text-sm mb-8" style={{ color: 'var(--text-muted)' }}>
+              Powered by React, Express, Socket.IO, MongoDB, and native browser WebRTC APIs.
+            </p>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {FEATURES.map(({ icon: Icon, title, description }) => (
-                <article key={title} className="rounded-2xl p-6 surface-card">
+                <article key={title} className="rounded-2xl p-5 surface-card">
                   <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center mb-4"
+                    className="w-10 h-10 rounded-full flex items-center justify-center mb-3.5"
                     style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                   >
                     <Icon className="w-5 h-5" />
                   </div>
-                  <h3 className="text-base font-bold">{title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  <h3 className="text-[15px] font-semibold">{title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                     {description}
                   </p>
                 </article>
@@ -283,37 +378,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
             </div>
           </div>
         </section>
-
-        {/* Privacy / Architecture strip */}
-        <section id="privacy" className="max-w-6xl mx-auto px-4 sm:px-6 py-20">
-          <div className="rounded-2xl p-8 sm:p-10 surface-card grid md:grid-cols-12 gap-6 items-center">
-            <div className="md:col-span-8">
-              <h2 className="text-2xl font-bold">Direct peer-to-peer privacy by design</h2>
-              <p className="mt-2.5 text-sm sm:text-base leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                In mesh mode, audio, video, and file chunks travel directly between browsers over
-                DTLS-SRTP and DTLS-SCTP. The signaling server handles only room setup, waiting-room
-                approvals, and host permission checks — never your raw media.
-              </p>
-            </div>
-            <div className="md:col-span-4 flex md:justify-end">
-              <button
-                type="button"
-                onClick={handleNewMeeting}
-                className="px-5 py-3 rounded-xl text-sm font-semibold btn-primary cursor-pointer inline-flex items-center gap-2"
-              >
-                Start a room
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t py-8" style={{ borderColor: 'var(--border)' }}>
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs" style={{ color: 'var(--text-subtle)' }}>
-          <CanopyLogo size={24} />
-          <p>Canopy · Original WebRTC learning project · Built with React, Socket.IO &amp; native WebRTC.</p>
+      <footer className="border-t py-6 px-6 sm:px-10" style={{ borderColor: 'var(--border)' }}>
+        <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs" style={{ color: 'var(--text-subtle)' }}>
+          <MeetingPointLogo size={24} />
+          <p>Meeting Point · Native WebRTC video meetings · Open learning project</p>
         </div>
       </footer>
     </div>

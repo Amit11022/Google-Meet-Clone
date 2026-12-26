@@ -1,6 +1,6 @@
 # Case Study: How Google Meet & WebRTC Work
 
-> **Purpose:** This document explains the protocols, media pipelines, security guarantees, and scaling topologies behind modern browser-based video conferencing — using **Google Meet** as an industry reference — and shows how **Canopy** applies those same principles on a smaller, learning-friendly scale.
+> **Purpose:** This document explains the protocols, media pipelines, security guarantees, and scaling topologies behind modern browser-based video conferencing — using **Google Meet** as an industry reference — and shows how **Meeting Point** applies those same principles on a smaller, learning-friendly scale.
 
 > **Epistemic Hygiene:** Google Meet's backend is proprietary. Throughout this document:
 > - **[FACT]** marks statements backed by public IETF/W3C standards, Google documentation, or published engineering observations.
@@ -30,7 +30,7 @@
   4. Application-level control signals (mute requests, waiting room admit/deny, raise hand, recording notices).
 - **[FACT]** Google Meet uses HTTPS/secure WebSocket-based channels for call setup and control signaling.
 - **[ASSUMPTION / INFERENCE]** Internally, Google Meet likely separates stateless room/auth APIs from stateful signaling edge nodes backed by distributed pub/sub or RPC infrastructure inside Google's global network so a meeting can span multiple regions reliably.
-- **In Canopy:** We use **Socket.IO over HTTP/WebSocket** with Zod-validated payloads and JWT authentication.
+- **In Meeting Point:** We use **Socket.IO over HTTP/WebSocket** with Zod-validated payloads and JWT authentication.
 
 ---
 
@@ -43,7 +43,7 @@
   - Track directions (`sendrecv`, `sendonly`, `recvonly`, `inactive`).
 - **[FACT]** **JSEP (RFC 8829 / RFC 9429)** binds SDP to `RTCPeerConnection` through the Offer/Answer model: Peer A generates an `offer`, Peer B sets it as remote description and replies with an `answer`, and both converge on compatible codecs and transport parameters.
 - **[FACT]** **Perfect Negotiation** (documented by MDN) solves *glare* — the race condition where both peers call `createOffer()` simultaneously. Each peer pair assigns one side `polite` and the other `impolite`; on collision, the polite peer rolls back its local offer (`setRemoteDescription({ type: "rollback" })`) and accepts the remote offer.
-- **In Canopy:** `MeshMediaEngine` implements perfect negotiation symmetrically, using deterministic peer ID ordering to assign `polite` vs. `impolite`.
+- **In Meeting Point:** `MeshMediaEngine` implements perfect negotiation symmetrically, using deterministic peer ID ordering to assign `polite` vs. `impolite`.
 
 ---
 
@@ -60,7 +60,7 @@ Most devices sit behind home routers or corporate NATs/firewalls and do not have
 - **[FACT]** Typical candidate priority order is: `host` (LAN) → `srflx` (direct P2P across NAT) → `relay` (TURN fallback).
 - **[FACT]** Google Meet supports ICE over UDP and falls back to TCP/TLS (port 443) so calls work behind restrictive enterprise firewalls.
 - **[ASSUMPTION / INFERENCE]** Google operates globally distributed anycast/edge media relays inside its own infrastructure so clients connect to the nearest Google Point of Presence rather than relying on third-party public TURN servers.
-- **In Canopy:** ICE servers are configured via `.env` (`STUN_URLS`, `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`). We document self-hosting **coturn** in `docs/coturn-setup.md` (Phase 4).
+- **In Meeting Point:** ICE servers are configured via `.env` (`STUN_URLS`, `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`). We document self-hosting **coturn** in `docs/coturn-setup.md` (Phase 4).
 
 ---
 
@@ -76,8 +76,8 @@ Most devices sit behind home routers or corporate NATs/firewalls and do not have
 - **[FACT]** Google Meet's official support docs list baseline bandwidth targets starting around ~1 Mbps symmetrical for standard video, scaling upward with multi-tile grids and HD resolutions.
 - **[FACT]** WebRTC adapts dynamically to changing networks using congestion control (such as `transport-wide-cc` / GCC) to adjust bitrate, resolution, and frame rate before dropping the call.
 
-### Canopy's Codec Approach
-Canopy relies on the browser's native WebRTC codec negotiation (typically **Opus** for audio and **VP8/VP9/H.264** for video depending on browser hardware support). No server-side transcoding is performed.
+### Meeting Point's Codec Approach
+Meeting Point relies on the browser's native WebRTC codec negotiation (typically **Opus** for audio and **VP8/VP9/H.264** for video depending on browser hardware support). No server-side transcoding is performed.
 
 ---
 
@@ -86,11 +86,11 @@ Canopy relies on the browser's native WebRTC codec negotiation (typically **Opus
 - **[FACT]** Per **RFC 8826** and **RFC 8827**, unencrypted WebRTC media is **prohibited**. All compliant browsers enforce:
   - **DTLS (Datagram Transport Layer Security):** Runs over the ICE-selected transport to perform peer authentication (matching certificate fingerprints from SDP) and derive session keys.
   - **SRTP (Secure Real-time Transport Protocol):** Encrypts and authenticates every audio and video packet using keys negotiated via DTLS (**DTLS-SRTP**, RFC 5764).
-  - **DTLS + SCTP:** Encrypts all `RTCDataChannel` messages (used by Canopy for file transfers).
+  - **DTLS + SCTP:** Encrypts all `RTCDataChannel` messages (used by Meeting Point for file transfers).
 - **[FACT]** Google Meet applies DTLS-SRTP cloud encryption by default between clients and Google's servers, and encrypts saved recordings at rest. Cipher suites such as `SRTP_AEAD_AES_256_GCM` and `AES_CM_128_HMAC_SHA1_80` are used in WebRTC/Meet implementations.
 - **[FACT]** For high-compliance Google Workspace editions, Google Meet offers optional **Client-Side Encryption (CSE)** where keys are held by an external customer-managed key service so Google's media servers cannot decrypt the media payloads.
 - **[ASSUMPTION / INFERENCE]** Without CSE enabled, an SFU (like Google Meet's default mode) decrypts SRTP at the server edge to inspect RTP headers, route layers, or generate server-side features (like live captions/cloud recording), then re-encrypts toward each receiver (*hop-by-hop* transport encryption rather than true end-to-end encryption).
-- **In Canopy:** Because our initial topology is **peer-to-peer mesh**, media and `RTCDataChannel` file transfers are encrypted **directly browser-to-browser** with DTLS-SRTP / DTLS-SCTP. The signaling server never sees media packets or file chunks. Note: if Canopy later swaps in an SFU, encryption becomes hop-by-hop unless WebRTC Encoded Transform (`Insertable Streams` / E2EE) is added.
+- **In Meeting Point:** Because our initial topology is **peer-to-peer mesh**, media and `RTCDataChannel` file transfers are encrypted **directly browser-to-browser** with DTLS-SRTP / DTLS-SCTP. The signaling server never sees media packets or file chunks. Note: if Meeting Point later swaps in an SFU, encryption becomes hop-by-hop unless WebRTC Encoded Transform (`Insertable Streams` / E2EE) is added.
 
 ---
 
@@ -141,7 +141,7 @@ flowchart LR
 
 - **[FACT]** Google Meet uses an **SFU-based** cloud architecture so participants only upload one stream (often layered with VP9 SVC / VP8 simulcast) while the server selectively forwards only the streams needed for the viewer's current layout and bandwidth.
 - **[ASSUMPTION / INFERENCE]** Google Meet also uses server-side audio mixing or top-N active-speaker forwarding so clients in a 100-person meeting only decode a small subset of remote streams at once.
-- **Why Canopy starts with Mesh:**
+- **Why Meeting Point starts with Mesh:**
   1. Zero media server infrastructure to deploy or pay for while learning core WebRTC.
   2. Direct hands-on experience with SDP, ICE, perfect negotiation, `replaceTrack`, and `RTCDataChannel`.
   3. Clean `MediaEngine` abstraction (`client/src/media/MediaEngine.ts`) lets us swap in an SFU (such as **mediasoup**) later without rewriting the React UI.

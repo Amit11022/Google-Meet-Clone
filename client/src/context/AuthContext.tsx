@@ -15,7 +15,7 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const STORAGE_KEY = 'canopy-mock-user';
+const STORAGE_KEY = 'meeting-point-mock-user';
 
 /**
  * Phase 2 client-side auth state.

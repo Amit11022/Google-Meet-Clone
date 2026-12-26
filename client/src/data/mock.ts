@@ -1,8 +1,3 @@
-/**
- * Mock data used ONLY during Phase 2 so the Dashboard and Meeting Room shell
- * can be visually reviewed before Socket.IO, MongoDB, and WebRTC are wired in.
- */
-
 export interface MockMeeting {
   code: string;
   title: string;
@@ -42,7 +37,7 @@ export interface MockSharedFile {
 
 export const MOCK_MEETINGS: MockMeeting[] = [
   {
-    code: 'fern-418-cove',
+    code: 'kpm-qzrt-vbn',
     title: 'Weekly Product & Design Sync',
     timeLabel: 'Today · 10:30 AM',
     participantsCount: 4,
@@ -50,15 +45,15 @@ export const MOCK_MEETINGS: MockMeeting[] = [
     status: 'upcoming',
   },
   {
-    code: 'sage-209-elm',
-    title: 'WebRTC Architecture Walkthrough',
+    code: 'hnt-wmdx-jkl',
+    title: 'WebRTC Architecture Review',
     timeLabel: 'Today · 2:00 PM',
     participantsCount: 5,
     hostName: 'Maya Patel',
     status: 'upcoming',
   },
   {
-    code: 'oak-774-vale',
+    code: 'brf-cpys-qwe',
     title: 'Sprint 14 Retrospective',
     timeLabel: 'Yesterday · 4:15 PM',
     participantsCount: 6,
@@ -75,7 +70,7 @@ export const MOCK_PARTICIPANTS: MockParticipant[] = [
     isMicOn: true,
     isCameraOn: false,
     isSpeaking: true,
-    avatarColor: '#2a6f5e',
+    avatarColor: '#1a73e8',
   },
   {
     id: 'p-liam',
@@ -83,7 +78,7 @@ export const MOCK_PARTICIPANTS: MockParticipant[] = [
     isHost: false,
     isMicOn: false,
     isCameraOn: false,
-    avatarColor: '#3f5f73',
+    avatarColor: '#137333',
   },
   {
     id: 'p-hana',
@@ -92,7 +87,7 @@ export const MOCK_PARTICIPANTS: MockParticipant[] = [
     isMicOn: true,
     isCameraOn: false,
     handRaised: true,
-    avatarColor: '#8d5b3b',
+    avatarColor: '#c26401',
   },
 ];
 
@@ -101,20 +96,20 @@ export const MOCK_MESSAGES: MockChatMessage[] = [
     id: 'm1',
     sender: 'Maya Patel',
     text: 'Hey everyone! Audio sounds super crisp today.',
-    time: '10:31',
+    time: '10:31 AM',
   },
   {
     id: 'm2',
     sender: 'Hana Takahashi',
-    text: 'Quick note: I will share the wireframe PDF over data channel once we wrap item 2.',
-    time: '10:32',
+    text: 'I will share the wireframe PDF over peer-to-peer file sharing in a moment.',
+    time: '10:32 AM',
   },
 ];
 
 export const MOCK_FILES: MockSharedFile[] = [
   {
     id: 'f1',
-    name: 'canopy-sprint-notes.pdf',
+    name: 'meeting-point-sprint-notes.pdf',
     sizeLabel: '1.4 MB',
     sender: 'Hana Takahashi',
     status: 'received',

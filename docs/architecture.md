@@ -1,12 +1,12 @@
-# Canopy — System Architecture
+# Meeting Point — System Architecture
 
-> **Goal:** Provide a clear visual map of Canopy's components, data flows, security boundaries, and the modular **SFU-ready** media layer so the codebase stays easy to learn and extend.
+> **Goal:** Provide a clear visual map of Meeting Point's components, data flows, security boundaries, and the modular **SFU-ready** media layer so the codebase stays easy to learn and extend.
 
 ---
 
 ## 1. High-Level System Architecture
 
-Canopy separates the **control/signaling plane** (Express + Socket.IO + MongoDB) from the **media/data plane** (browser-to-browser WebRTC today, swappable to an SFU later).
+Meeting Point separates the **control/signaling plane** (Express + Socket.IO + MongoDB) from the **media/data plane** (browser-to-browser WebRTC today, swappable to an SFU later).
 
 ```mermaid
 flowchart TB
@@ -140,7 +140,7 @@ classDiagram
 ```mermaid
 sequenceDiagram
   actor User as User / Guest
-  participant Client as Canopy Client
+  participant Client as Meeting Point Client
   participant API as Express REST API
   participant DB as MongoDB
   participant WS as Socket.IO Server
