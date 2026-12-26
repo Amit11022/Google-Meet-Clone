@@ -1,0 +1,15 @@
+{
+  "name": "canopy-meetings",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Canopy — an original, learning-friendly video meeting web app built with React, Vite, Express, Socket.IO, native WebRTC, and MongoDB.",
+  "workspaces": [
+    "client"
+  ],
+  "scripts": {
+    "dev": "npm --workspace client run dev",
+    "build": "npm --workspace client run build",
+    "preview": "npm --workspace client run preview",
+    "typecheck": "npm --workspace client run typecheck"
+  }
+}

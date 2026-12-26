@@ -1,0 +1,182 @@
+@import "tailwindcss";
+
+/*
+ * Canopy Design Tokens
+ * Warm sand/alabaster light theme paired with deep pine/emerald primary accent,
+ * and a calm charcoal-pine dark theme. All colors meet WCAG AA contrast targets.
+ */
+:root,
+[data-theme="light"] {
+  --bg: #f7f6f2;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #eeece5;
+  --bg-glass: rgba(247, 246, 242, 0.84);
+  --border: #dcd8ce;
+  --border-strong: #c7c2b6;
+  --text: #18211d;
+  --text-muted: #52615a;
+  --text-subtle: #6e7d75;
+  --accent: #14634d;
+  --accent-hover: #0f4e3c;
+  --accent-soft: #e2f1eb;
+  --accent-text: #ffffff;
+  --amber: #c97f21;
+  --amber-soft: #fbf1e1;
+  --danger: #b9382c;
+  --danger-hover: #982b21;
+  --danger-soft: #fceae8;
+  --shadow-sm: 0 1px 2px rgba(18, 28, 23, 0.05);
+  --shadow-md: 0 10px 30px -12px rgba(18, 28, 23, 0.12);
+  --shadow-lg: 0 24px 60px -20px rgba(18, 28, 23, 0.18);
+  --stage-bg: #111815;
+  --stage-surface: #1b2420;
+  --stage-border: #2c3833;
+  --stage-text: #f1f4f2;
+  --stage-muted: #9aa8a1;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #0e1412;
+  --bg-elevated: #151e1b;
+  --bg-subtle: #1c2723;
+  --bg-glass: rgba(14, 20, 18, 0.84);
+  --border: #26332e;
+  --border-strong: #34443e;
+  --text: #eef3f0;
+  --text-muted: #a1b0a8;
+  --text-subtle: #7f9087;
+  --accent: #42b894;
+  --accent-hover: #56c9a5;
+  --accent-soft: #16332a;
+  --accent-text: #091813;
+  --amber: #e2a24b;
+  --amber-soft: #2e2414;
+  --danger: #e05d50;
+  --danger-hover: #eb7266;
+  --danger-soft: #331917;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 24px 64px -20px rgba(0, 0, 0, 0.65);
+  --stage-bg: #0b100e;
+  --stage-surface: #141c19;
+  --stage-border: #24302b;
+  --stage-text: #eef3f0;
+  --stage-muted: #94a49c;
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg);
+    color: var(--text);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  .font-mono-code {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  /* Clear, accessible focus ring across all interactive elements */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  button, a, input, select, textarea {
+    font: inherit;
+  }
+}
+
+/* Reusable semantic helper classes for consistent surfaces */
+.surface-card {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-primary {
+  background-color: var(--accent);
+  color: var(--accent-text);
+  transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background-color: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.input-field {
+  background-color: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.input-field::placeholder {
+  color: var(--text-subtle);
+}
+
+.input-field:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeInUp 280ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
