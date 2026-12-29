@@ -28,12 +28,18 @@ import {
 } from 'lucide-react';
 import type {
   ChatMessageDTO,
+  IceServerConfig,
   ParticipantState,
   RecordingStateDTO,
   WaitingParticipant,
 } from '@meeting-point/shared';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../api/client';
 import { createMeetingSocket, type MeetingSocket } from '../socket/socket';
+import { acquireLocalMedia } from '../media/localMedia';
+import { MeshMediaEngine } from '../media/MeshMediaEngine';
+import type { MediaEngine, PeerConnectionStatus } from '../media/MediaEngine';
+import { VideoTile } from '../components/VideoTile';
 import { formatClockTime, formatDuration, getInitials } from '../utils/meeting';
 
 type DrawerTab = 'info' | 'people' | 'chat' | 'files' | null;
@@ -56,12 +62,13 @@ function avatarColorFor(peerId: string): string {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
+const DEFAULT_STUN_FALLBACK: IceServerConfig[] = [
+  { urls: ['stun:stun.l.google.com:19302'] },
+];
+
 /**
- * Meeting Room — connected to the real Socket.IO server (Phase 3):
- * - Authenticates with JWT in handshake
- * - Joins room, handles waiting room / admit / deny / reconnection
- * - Syncs real participant list, mic/camera/hand state, and live chat
- * Native WebRTC A/V streaming connects in Phase 4.
+ * Meeting Room — live Socket.IO signaling + native WebRTC mesh audio/video.
+ * All peer connection details stay isolated behind the `MediaEngine` interface.
  */
 export const MeetingRoomPage: React.FC = () => {
   const { code = '' } = useParams<{ code: string }>();
@@ -73,6 +80,7 @@ export const MeetingRoomPage: React.FC = () => {
   const [roomPhase, setRoomPhase] = useState<RoomPhase>('connecting');
   const [statusMessage, setStatusMessage] = useState('Connecting to meeting…');
   const [socketConnected, setSocketConnected] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   const [participants, setParticipants] = useState<ParticipantState[]>([]);
   const [waiting, setWaiting] = useState<WaitingParticipant[]>([]);
@@ -80,6 +88,10 @@ export const MeetingRoomPage: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessageDTO[]>([]);
   const [recording, setRecording] = useState<RecordingStateDTO>({ isRecording: false });
   const [unreadCount, setUnreadCount] = useState(0);
+
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [peerStatuses, setPeerStatuses] = useState<Record<string, PeerConnectionStatus>>({});
 
   const [isMicOn, setIsMicOn] = useState(navState.isMicOn ?? true);
   const [isCameraOn, setIsCameraOn] = useState(navState.isCameraOn ?? false);
@@ -94,12 +106,14 @@ export const MeetingRoomPage: React.FC = () => {
   const [draft, setDraft] = useState('');
 
   const socketRef = useRef<MeetingSocket | null>(null);
+  const engineRef = useRef<MediaEngine | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const iceServersRef = useRef<IceServerConfig[]>(DEFAULT_STUN_FALLBACK);
   const drawerRef = useRef<DrawerTab>(drawer);
   drawerRef.current = drawer;
 
   const isHost = Boolean(user && hostId && user.id === hostId);
 
-  // Elapsed meeting timer + live clock
   useEffect(() => {
     const timer = window.setInterval(() => {
       setNow(new Date());
@@ -108,28 +122,96 @@ export const MeetingRoomPage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [roomPhase]);
 
-  // Connect Socket.IO & manage room lifecycle
   useEffect(() => {
     if (!code) {
       navigate('/');
       return;
     }
     if (!token || !user) {
-      // Redirect through lobby so guests get a real JWT first
       navigate(`/lobby/${code}`, { replace: true });
       return;
     }
 
+    let cancelled = false;
     const socket = createMeetingSocket(token);
+    const engine = new MeshMediaEngine(socket);
     socketRef.current = socket;
+    engineRef.current = engine;
 
-    const emitJoin = () => {
+    const unsubRemoteStream = engine.on('remoteStream', (peerId, stream) => {
+      // Spread into a new object so React updates video elements cleanly
+      setRemoteStreams((prev) => ({ ...prev, [peerId]: stream }));
+    });
+
+    const unsubRemoteRemoved = engine.on('remoteStreamRemoved', (peerId) => {
+      setRemoteStreams((prev) => {
+        const next = { ...prev };
+        delete next[peerId];
+        return next;
+      });
+      setPeerStatuses((prev) => {
+        const next = { ...prev };
+        delete next[peerId];
+        return next;
+      });
+    });
+
+    const unsubStatus = engine.on('connectionState', (peerId, status) => {
+      setPeerStatuses((prev) => ({ ...prev, [peerId]: status }));
+    });
+
+    // Fetch ICE config from backend (.env-driven STUN/TURN) + acquire local media in parallel
+    const prepareMediaAndIce = async () => {
+      const [iceRes, mediaRes] = await Promise.all([
+        api.getIceConfig(token).catch(() => null),
+        acquireLocalMedia({
+          wantAudio: navState.isMicOn ?? true,
+          wantVideo: navState.isCameraOn ?? true,
+        }),
+      ]);
+
+      if (cancelled) {
+        mediaRes.stream?.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      if (iceRes?.iceServers?.length) {
+        iceServersRef.current = iceRes.iceServers;
+      }
+
+      localStreamRef.current = mediaRes.stream;
+      setLocalStream(mediaRes.stream);
+      engine.setLocalStream(mediaRes.stream);
+
+      if (mediaRes.message) {
+        setMediaNotice(mediaRes.message);
+      }
+
+      // Sync initial UI state to actual tracks acquired (e.g. audio-only fallback)
+      const hasAudio = Boolean(mediaRes.stream?.getAudioTracks().length);
+      const hasVideo = Boolean(mediaRes.stream?.getVideoTracks().length);
+      const effectiveMic = hasAudio ? (navState.isMicOn ?? true) : false;
+      const effectiveCam = hasVideo ? (navState.isCameraOn ?? true) : false;
+      setIsMicOn(effectiveMic);
+      setIsCameraOn(effectiveCam);
+
+      engine.setAudioEnabled(effectiveMic);
+      engine.setVideoEnabled(effectiveCam);
+
+      return { effectiveMic, effectiveCam };
+    };
+
+    const mediaReadyPromise = prepareMediaAndIce();
+
+    const emitJoin = async () => {
+      const resolved = await mediaReadyPromise;
+      if (cancelled) return;
       socket.emit(
         'room:join',
         {
           roomCode: code,
-          isMicOn: navState.isMicOn ?? true,
-          isCameraOn: navState.isCameraOn ?? false,
+          isMicOn: resolved?.effectiveMic ?? false,
+          isCameraOn: resolved?.effectiveCam ?? false,
         },
         (res) => {
           if (!res.ok) {
@@ -142,7 +224,7 @@ export const MeetingRoomPage: React.FC = () => {
 
     socket.on('connect', () => {
       setSocketConnected(true);
-      emitJoin();
+      void emitJoin();
     });
 
     socket.on('disconnect', () => {
@@ -170,6 +252,7 @@ export const MeetingRoomPage: React.FC = () => {
     });
 
     socket.on('room:removed', (payload) => {
+      engine.leave();
       setRoomPhase('removed');
       setStatusMessage(payload.reason);
     });
@@ -184,6 +267,16 @@ export const MeetingRoomPage: React.FC = () => {
       setIsCameraOn(snapshot.self.isCameraOn);
       setIsHandRaised(snapshot.self.isHandRaised);
       setRoomPhase('joined');
+
+      // Start WebRTC mesh connections to every peer already in the room
+      engine.join({
+        roomCode: snapshot.roomCode,
+        selfPeerId: user.id,
+        iceServers: iceServersRef.current,
+        existingPeerIds: snapshot.participants
+          .map((p) => p.peerId)
+          .filter((id) => id !== user.id),
+      });
     });
 
     socket.on('peer:joined', ({ participant }) => {
@@ -191,12 +284,14 @@ export const MeetingRoomPage: React.FC = () => {
         const without = prev.filter((p) => p.peerId !== participant.peerId);
         return [...without, participant];
       });
+      engine.addPeer(participant.peerId);
     });
 
     socket.on('peer:reconnected', ({ participant }) => {
       setParticipants((prev) =>
         prev.map((p) => (p.peerId === participant.peerId ? participant : p))
       );
+      engine.restartIce(participant.peerId);
     });
 
     socket.on('peer:disconnected', ({ peerId }) => {
@@ -207,6 +302,7 @@ export const MeetingRoomPage: React.FC = () => {
 
     socket.on('peer:left', ({ peerId }) => {
       setParticipants((prev) => prev.filter((p) => p.peerId !== peerId));
+      engine.removePeer(peerId);
     });
 
     socket.on('peer:media-state', (state) => {
@@ -243,24 +339,44 @@ export const MeetingRoomPage: React.FC = () => {
     socket.connect();
 
     return () => {
+      cancelled = true;
+      unsubRemoteStream();
+      unsubRemoteRemoved();
+      unsubStatus();
+      engine.leave();
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
       if (socket.connected) {
         socket.emit('room:leave', { roomCode: code });
       }
       socket.disconnect();
       socketRef.current = null;
+      engineRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, token, user?.id]);
 
   const toggleMic = () => {
+    const hasAudio = Boolean(localStreamRef.current?.getAudioTracks().length);
+    if (!hasAudio) {
+      setMediaNotice('No microphone available. Check your browser permissions or audio device.');
+      return;
+    }
     const next = !isMicOn;
     setIsMicOn(next);
+    engineRef.current?.setAudioEnabled(next);
     socketRef.current?.emit('peer:media-state', { roomCode: code, isMicOn: next });
   };
 
   const toggleCamera = () => {
+    const hasVideo = Boolean(localStreamRef.current?.getVideoTracks().length);
+    if (!hasVideo) {
+      setMediaNotice('No camera available. You can still speak and share your screen.');
+      return;
+    }
     const next = !isCameraOn;
     setIsCameraOn(next);
+    engineRef.current?.setVideoEnabled(next);
     socketRef.current?.emit('peer:media-state', { roomCode: code, isCameraOn: next });
   };
 
@@ -285,6 +401,8 @@ export const MeetingRoomPage: React.FC = () => {
   };
 
   const handleLeave = () => {
+    engineRef.current?.leave();
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
     socketRef.current?.emit('room:leave', { roomCode: code });
     socketRef.current?.disconnect();
     navigate('/dashboard');
@@ -331,7 +449,6 @@ export const MeetingRoomPage: React.FC = () => {
   const spotlightPeer = participants[0];
   const stripPeers = participants.slice(1);
 
-  // Non-joined states: Connecting / Waiting Room / Denied / Removed / Error
   if (roomPhase !== 'joined') {
     return (
       <div
@@ -367,12 +484,14 @@ export const MeetingRoomPage: React.FC = () => {
     );
   }
 
+  const streamFor = (peerId: string) =>
+    peerId === user?.id ? localStream : remoteStreams[peerId] ?? null;
+
   return (
     <div
       className="h-screen flex flex-col overflow-hidden"
       style={{ backgroundColor: '#202124', color: '#e8eaed' }}
     >
-      {/* Subtle connection warning if socket temporarily drops */}
       {!socketConnected && (
         <div className="px-4 py-1.5 text-xs bg-[#3a3015] text-[#fdd663] flex items-center justify-center gap-2 shrink-0">
           <WifiOff className="w-3.5 h-3.5" />
@@ -380,7 +499,21 @@ export const MeetingRoomPage: React.FC = () => {
         </div>
       )}
 
-      {/* Prominent recording notice if active */}
+      {mediaNotice && (
+        <div className="px-4 py-1.5 text-xs bg-[#2c2f33] text-[#e8eaed] flex items-center justify-center gap-2 shrink-0">
+          <AlertCircle className="w-3.5 h-3.5 text-[#fdd663]" />
+          <span>{mediaNotice}</span>
+          <button
+            type="button"
+            onClick={() => setMediaNotice(null)}
+            aria-label="Dismiss notice"
+            className="ml-2 p-0.5 rounded hover:bg-white/10 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {recording.isRecording && (
         <div className="px-4 py-1.5 text-xs bg-[#3c1e1c] text-[#f6aea9] flex items-center justify-center gap-2 shrink-0">
           <span className="w-2 h-2 rounded-full bg-[#ea4335] animate-pulse" />
@@ -388,28 +521,47 @@ export const MeetingRoomPage: React.FC = () => {
         </div>
       )}
 
-      {/* Stage + Floating rounded side panel */}
       <div className="flex-1 flex min-h-0 p-3 sm:p-4 gap-3 sm:gap-4">
         <main className="flex-1 flex flex-col min-w-0 min-h-0">
           {layout === 'grid' || participants.length <= 1 ? (
             <div className={`flex-1 grid ${gridCols} gap-3 min-h-0 auto-rows-fr`}>
               {participants.map((p) => (
-                <ParticipantTile key={p.peerId} participant={p} isSelf={p.peerId === user?.id} />
+                <VideoTile
+                  key={p.peerId}
+                  participant={p}
+                  stream={streamFor(p.peerId)}
+                  isSelf={p.peerId === user?.id}
+                  avatarColor={avatarColorFor(p.peerId)}
+                  connectionStatus={peerStatuses[p.peerId]}
+                  onRetryConnection={() => engineRef.current?.restartIce(p.peerId)}
+                />
               ))}
             </div>
           ) : (
             <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0">
               <div className="flex-1 min-h-0">
-                <ParticipantTile
+                <VideoTile
                   participant={spotlightPeer}
+                  stream={streamFor(spotlightPeer.peerId)}
                   isSelf={spotlightPeer.peerId === user?.id}
+                  avatarColor={avatarColorFor(spotlightPeer.peerId)}
+                  connectionStatus={peerStatuses[spotlightPeer.peerId]}
+                  onRetryConnection={() => engineRef.current?.restartIce(spotlightPeer.peerId)}
                   large
                 />
               </div>
               <div className="flex lg:flex-col gap-2.5 lg:w-52 overflow-auto shrink-0">
                 {stripPeers.map((p) => (
                   <div key={p.peerId} className="w-40 lg:w-full h-24 lg:h-32 shrink-0">
-                    <ParticipantTile participant={p} isSelf={p.peerId === user?.id} compact />
+                    <VideoTile
+                      participant={p}
+                      stream={streamFor(p.peerId)}
+                      isSelf={p.peerId === user?.id}
+                      avatarColor={avatarColorFor(p.peerId)}
+                      connectionStatus={peerStatuses[p.peerId]}
+                      onRetryConnection={() => engineRef.current?.restartIce(p.peerId)}
+                      compact
+                    />
                   </div>
                 ))}
               </div>
@@ -417,7 +569,6 @@ export const MeetingRoomPage: React.FC = () => {
           )}
         </main>
 
-        {/* Detached floating rounded-2xl right panel */}
         {drawer && (
           <aside
             aria-label={drawer}
@@ -461,15 +612,14 @@ export const MeetingRoomPage: React.FC = () => {
                 </div>
                 <div className="pt-3 border-t text-xs space-y-1.5" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
                   <p>Elapsed time: {formatDuration(elapsed)}</p>
-                  <p>Signaling: Connected (Socket.IO + JWT)</p>
-                  <p>Media streaming: Next in Phase 4 (WebRTC)</p>
+                  <p>Topology: WebRTC P2P Mesh (perfect negotiation)</p>
+                  <p>ICE servers configured: {iceServersRef.current.length}</p>
                 </div>
               </div>
             )}
 
             {drawer === 'people' && (
               <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-3">
-                {/* Waiting room queue for host */}
                 {isHost && waiting.length > 0 && (
                   <div className="rounded-xl p-3 space-y-2" style={{ backgroundColor: 'var(--accent-soft)' }}>
                     <p className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
@@ -531,7 +681,9 @@ export const MeetingRoomPage: React.FC = () => {
                                 Host
                               </span>
                             )}
-                            {!p.connected && <span style={{ color: 'var(--amber)' }}>Reconnecting…</span>}
+                            {p.peerId !== user?.id && peerStatuses[p.peerId] && (
+                              <span>· {peerStatuses[p.peerId]}</span>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -740,56 +892,6 @@ export const MeetingRoomPage: React.FC = () => {
           </SideIconButton>
         </div>
       </footer>
-    </div>
-  );
-};
-
-const ParticipantTile: React.FC<{
-  participant: ParticipantState;
-  isSelf: boolean;
-  large?: boolean;
-  compact?: boolean;
-}> = ({ participant, isSelf, large, compact }) => {
-  return (
-    <div
-      className="relative w-full h-full rounded-xl overflow-hidden flex items-center justify-center min-h-[120px]"
-      style={{
-        backgroundColor: '#3c4043',
-        opacity: participant.connected ? 1 : 0.65,
-      }}
-    >
-      <div
-        className={`rounded-full flex items-center justify-center font-medium text-white ${
-          large ? 'w-28 h-28 text-3xl' : compact ? 'w-11 h-11 text-sm' : 'w-20 h-20 sm:w-24 sm:h-24 text-2xl'
-        }`}
-        style={{ backgroundColor: avatarColorFor(participant.peerId) }}
-      >
-        {getInitials(participant.name)}
-      </div>
-
-      {!participant.isMicOn && (
-        <span
-          className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-[#202124]/65 flex items-center justify-center"
-          title="Microphone off"
-        >
-          <MicOff className="w-3.5 h-3.5 text-white" />
-        </span>
-      )}
-
-      {participant.isHandRaised && participant.isMicOn && (
-        <span
-          className="absolute top-2.5 right-2.5 px-2 py-1 rounded-full bg-[#202124]/75 text-[#fdd663] text-xs inline-flex items-center gap-1"
-          title="Hand raised"
-        >
-          <Hand className="w-3.5 h-3.5" />
-        </span>
-      )}
-
-      <span className="absolute bottom-3 left-3.5 text-[13px] font-medium text-white drop-shadow-sm truncate max-w-[80%]">
-        {participant.name}
-        {isSelf ? ' (You)' : ''}
-        {!participant.connected ? ' · reconnecting' : ''}
-      </span>
     </div>
   );
 };
