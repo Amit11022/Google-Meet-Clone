@@ -38,6 +38,7 @@ import { api } from '../api/client';
 import { createMeetingSocket, type MeetingSocket } from '../socket/socket';
 import { acquireLocalMedia } from '../media/localMedia';
 import { MeshMediaEngine } from '../media/MeshMediaEngine';
+import { startScreenShare, type ScreenShareSession } from '../media/screenShare';
 import type { MediaEngine, PeerConnectionStatus } from '../media/MediaEngine';
 import { VideoTile } from '../components/VideoTile';
 import { formatClockTime, formatDuration, getInitials } from '../utils/meeting';
@@ -90,6 +91,7 @@ export const MeetingRoomPage: React.FC = () => {
   const [unreadCount, setUnreadCount] = useState(0);
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const [peerStatuses, setPeerStatuses] = useState<Record<string, PeerConnectionStatus>>({});
 
@@ -108,6 +110,9 @@ export const MeetingRoomPage: React.FC = () => {
   const socketRef = useRef<MeetingSocket | null>(null);
   const engineRef = useRef<MediaEngine | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const screenSessionRef = useRef<ScreenShareSession | null>(null);
+  const isCameraOnRef = useRef<boolean>(isCameraOn);
+  isCameraOnRef.current = isCameraOn;
   const iceServersRef = useRef<IceServerConfig[]>(DEFAULT_STUN_FALLBACK);
   const drawerRef = useRef<DrawerTab>(drawer);
   drawerRef.current = drawer;
@@ -344,6 +349,8 @@ export const MeetingRoomPage: React.FC = () => {
       unsubRemoteRemoved();
       unsubStatus();
       engine.leave();
+      screenSessionRef.current?.stop();
+      screenSessionRef.current = null;
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
       if (socket.connected) {
@@ -376,7 +383,14 @@ export const MeetingRoomPage: React.FC = () => {
     }
     const next = !isCameraOn;
     setIsCameraOn(next);
-    engineRef.current?.setVideoEnabled(next);
+    // Only toggle the underlying camera track when not actively presenting
+    if (!screenSessionRef.current) {
+      engineRef.current?.setVideoEnabled(next);
+    } else {
+      localStreamRef.current?.getVideoTracks().forEach((t) => {
+        t.enabled = next;
+      });
+    }
     socketRef.current?.emit('peer:media-state', { roomCode: code, isCameraOn: next });
   };
 
@@ -386,10 +400,56 @@ export const MeetingRoomPage: React.FC = () => {
     socketRef.current?.emit('peer:media-state', { roomCode: code, isHandRaised: next });
   };
 
-  const toggleSharing = () => {
-    const next = !isSharing;
-    setIsSharing(next);
-    socketRef.current?.emit('peer:media-state', { roomCode: code, isSharingScreen: next });
+  const stopScreenShare = async () => {
+    const session = screenSessionRef.current;
+    if (!session) return;
+    screenSessionRef.current = null;
+    session.stop();
+    setScreenStream(null);
+    setIsSharing(false);
+
+    // Restore camera track (or null if user had no camera) via replaceTrack
+    const cameraTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
+    if (cameraTrack) {
+      cameraTrack.enabled = isCameraOnRef.current;
+    }
+    await engineRef.current?.replaceVideoTrack(cameraTrack);
+
+    // Also update local state & broadcast to room immediately
+    setParticipants((prev) =>
+      prev.map((p) => (p.peerId === user?.id ? { ...p, isSharingScreen: false } : p))
+    );
+    socketRef.current?.emit('peer:media-state', { roomCode: code, isSharingScreen: false });
+  };
+
+  const toggleSharing = async () => {
+    if (screenSessionRef.current) {
+      await stopScreenShare();
+      return;
+    }
+
+    try {
+      const session = await startScreenShare();
+      if (!session) return; // User canceled picker dialog
+
+      screenSessionRef.current = session;
+      setScreenStream(session.stream);
+      setIsSharing(true);
+
+      // Automatically return to camera when user clicks the browser's "Stop sharing" bar
+      session.videoTrack.addEventListener('ended', () => {
+        void stopScreenShare();
+      });
+
+      await engineRef.current?.replaceVideoTrack(session.videoTrack);
+
+      setParticipants((prev) =>
+        prev.map((p) => (p.peerId === user?.id ? { ...p, isSharingScreen: true } : p))
+      );
+      socketRef.current?.emit('peer:media-state', { roomCode: code, isSharingScreen: true });
+    } catch (err) {
+      setMediaNotice(err instanceof Error ? err.message : 'Unable to start screen sharing.');
+    }
   };
 
   const toggleDrawer = (tab: Exclude<DrawerTab, null>) => {
@@ -401,6 +461,8 @@ export const MeetingRoomPage: React.FC = () => {
   };
 
   const handleLeave = () => {
+    screenSessionRef.current?.stop();
+    screenSessionRef.current = null;
     engineRef.current?.leave();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     socketRef.current?.emit('room:leave', { roomCode: code });
@@ -446,8 +508,10 @@ export const MeetingRoomPage: React.FC = () => {
       ? 'grid-cols-1 sm:grid-cols-2'
       : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
 
-  const spotlightPeer = participants[0];
-  const stripPeers = participants.slice(1);
+  const presenter = participants.find((p) => p.isSharingScreen) ?? null;
+  const effectiveLayout: LayoutMode = presenter ? 'spotlight' : layout;
+  const spotlightPeer = presenter ?? participants[0];
+  const stripPeers = participants.filter((p) => p.peerId !== spotlightPeer?.peerId);
 
   if (roomPhase !== 'joined') {
     return (
@@ -484,8 +548,12 @@ export const MeetingRoomPage: React.FC = () => {
     );
   }
 
-  const streamFor = (peerId: string) =>
-    peerId === user?.id ? localStream : remoteStreams[peerId] ?? null;
+  const streamFor = (peerId: string) => {
+    if (peerId === user?.id) {
+      return isSharing && screenStream ? screenStream : localStream;
+    }
+    return remoteStreams[peerId] ?? null;
+  };
 
   return (
     <div
@@ -521,9 +589,29 @@ export const MeetingRoomPage: React.FC = () => {
         </div>
       )}
 
+      {presenter && (
+        <div className="px-4 py-1.5 text-xs bg-[#1f3354] text-[#d2e3fc] flex items-center justify-center gap-3 shrink-0">
+          <ScreenShare className="w-3.5 h-3.5 text-[#8ab4f8]" />
+          <span>
+            {presenter.peerId === user?.id
+              ? 'You are presenting your screen'
+              : `${presenter.name} is presenting`}
+          </span>
+          {presenter.peerId === user?.id && (
+            <button
+              type="button"
+              onClick={() => void stopScreenShare()}
+              className="px-2.5 py-0.5 rounded-full bg-[#8ab4f8] text-[#062e6f] font-medium hover:brightness-105 cursor-pointer"
+            >
+              Stop presenting
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex-1 flex min-h-0 p-3 sm:p-4 gap-3 sm:gap-4">
         <main className="flex-1 flex flex-col min-w-0 min-h-0">
-          {layout === 'grid' || participants.length <= 1 ? (
+          {effectiveLayout === 'grid' || participants.length <= 1 ? (
             <div className={`flex-1 grid ${gridCols} gap-3 min-h-0 auto-rows-fr`}>
               {participants.map((p) => (
                 <VideoTile
@@ -534,6 +622,7 @@ export const MeetingRoomPage: React.FC = () => {
                   avatarColor={avatarColorFor(p.peerId)}
                   connectionStatus={peerStatuses[p.peerId]}
                   onRetryConnection={() => engineRef.current?.restartIce(p.peerId)}
+                  mirror={p.peerId === user?.id && !isSharing}
                 />
               ))}
             </div>
@@ -547,24 +636,28 @@ export const MeetingRoomPage: React.FC = () => {
                   avatarColor={avatarColorFor(spotlightPeer.peerId)}
                   connectionStatus={peerStatuses[spotlightPeer.peerId]}
                   onRetryConnection={() => engineRef.current?.restartIce(spotlightPeer.peerId)}
+                  mirror={spotlightPeer.peerId === user?.id && !isSharing}
                   large
                 />
               </div>
-              <div className="flex lg:flex-col gap-2.5 lg:w-52 overflow-auto shrink-0">
-                {stripPeers.map((p) => (
-                  <div key={p.peerId} className="w-40 lg:w-full h-24 lg:h-32 shrink-0">
-                    <VideoTile
-                      participant={p}
-                      stream={streamFor(p.peerId)}
-                      isSelf={p.peerId === user?.id}
-                      avatarColor={avatarColorFor(p.peerId)}
-                      connectionStatus={peerStatuses[p.peerId]}
-                      onRetryConnection={() => engineRef.current?.restartIce(p.peerId)}
-                      compact
-                    />
-                  </div>
-                ))}
-              </div>
+              {stripPeers.length > 0 && (
+                <div className="flex lg:flex-col gap-2.5 lg:w-52 overflow-auto shrink-0">
+                  {stripPeers.map((p) => (
+                    <div key={p.peerId} className="w-40 lg:w-full h-24 lg:h-32 shrink-0">
+                      <VideoTile
+                        participant={p}
+                        stream={streamFor(p.peerId)}
+                        isSelf={p.peerId === user?.id}
+                        avatarColor={avatarColorFor(p.peerId)}
+                        connectionStatus={peerStatuses[p.peerId]}
+                        onRetryConnection={() => engineRef.current?.restartIce(p.peerId)}
+                        mirror={p.peerId === user?.id && !isSharing}
+                        compact
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </main>
@@ -818,8 +911,8 @@ export const MeetingRoomPage: React.FC = () => {
 
           <RoundControl
             active={isSharing}
-            label={isSharing ? 'Stop presenting' : 'Present now (Phase 5)'}
-            onClick={toggleSharing}
+            label={isSharing ? 'Stop presenting' : 'Present now'}
+            onClick={() => void toggleSharing()}
           >
             <ScreenShare className="w-5 h-5" />
           </RoundControl>

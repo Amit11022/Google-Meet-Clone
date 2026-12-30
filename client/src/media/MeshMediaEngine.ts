@@ -155,8 +155,10 @@ export class MeshMediaEngine implements MediaEngine {
     const updates = Array.from(this.peers.values()).map(async (slot) => {
       if (slot.videoSender) {
         await slot.videoSender.replaceTrack(track);
-      } else if (track && this.localStream) {
-        slot.videoSender = slot.pc.addTrack(track, this.localStream);
+      } else if (track) {
+        // Fallback stream covers listen-only users sharing their screen without a camera
+        const hostStream = this.localStream ?? new MediaStream([track]);
+        slot.videoSender = slot.pc.addTrack(track, hostStream);
       }
     });
     await Promise.allSettled(updates);
